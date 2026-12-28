@@ -17,11 +17,13 @@ public static class MariaDbServiceCollectionExtensions
     /// </summary>
     /// <param name="services">The <see cref="IServiceCollection"/> to add the store to.</param>
     /// <returns>The same service collection instance for method chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddMariaDbIdempotencyStore(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.TryAddSingleton<MariaDbIdempotencyStore>();
+        services.TryAddSingleton(sp => new MariaDbIdempotencyStore(
+            sp.GetRequiredService<MySqlConnector.MySqlDataSource>(),
+            sp.GetService<IdempotencyOptions>()));
         services.TryAddSingleton<IIdempotencyStore>(sp => sp.GetRequiredService<MariaDbIdempotencyStore>());
         services.TryAddSingleton<ITransactionalIdempotencyStore>(sp => sp.GetRequiredService<MariaDbIdempotencyStore>());
         return services;

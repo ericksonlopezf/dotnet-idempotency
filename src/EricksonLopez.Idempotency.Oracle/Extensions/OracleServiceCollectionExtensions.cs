@@ -16,8 +16,8 @@ public static class OracleServiceCollectionExtensions
     /// <param name="services">The <see cref="IServiceCollection"/> to add the store to.</param>
     /// <param name="connectionString">The Oracle database connection string.</param>
     /// <returns>The same service collection instance for method chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="connectionString"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="connectionString"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public static IServiceCollection AddOracleIdempotencyStore(
         this IServiceCollection services,
         string connectionString)
@@ -25,7 +25,7 @@ public static class OracleServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        services.TryAddSingleton(sp => new OracleIdempotencyStore(connectionString));
+        services.TryAddSingleton(sp => new OracleIdempotencyStore(connectionString, sp.GetService<IdempotencyOptions>()));
         services.TryAddSingleton<IIdempotencyStore>(sp => sp.GetRequiredService<OracleIdempotencyStore>());
         services.TryAddSingleton<ITransactionalIdempotencyStore>(sp => sp.GetRequiredService<OracleIdempotencyStore>());
         return services;

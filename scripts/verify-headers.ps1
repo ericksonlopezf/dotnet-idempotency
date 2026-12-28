@@ -1,4 +1,4 @@
-# Copyright © Erickson Lopez. MIT License.
+# Copyright (c) Erickson Lopez. MIT License.
 [CmdletBinding()]
 param()
 
@@ -6,16 +6,14 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "=== Verifying Copyright Headers on C# Source Files ===" -ForegroundColor Cyan
 
-$expectedHeader = "// Copyright © Erickson Lopez. MIT License."
+$expectedHeader = "// Copyright $([char]0x00A9) Erickson Lopez. MIT License."
 $violations = @()
 
-$csFiles = Get-ChildItem -Path @("src", "tests", "samples", "benchmarks") -Recurse -Filter "*.cs" -File
+$csFiles = Get-ChildItem -Path @("src", "tests", "samples", "benchmarks") -Recurse -Filter "*.cs" -File | Where-Object {
+    $_.FullName -notmatch '[\\/](obj|bin)[\\/]'
+}
 foreach ($file in $csFiles) {
-    if ($file.FullName -match "\\obj\\" -or $file.FullName -match "\\bin\\") {
-        continue
-    }
-
-    $firstLine = (Get-Content -Path $file.FullName -TotalCount 1).Trim()
+    $firstLine = (Get-Content -Path $file.FullName -TotalCount 1 -Encoding UTF8).Trim()
     if ($firstLine -ne $expectedHeader) {
         $violations += "Missing/invalid copyright header in: $($file.FullName) (Found: '$firstLine')"
     }

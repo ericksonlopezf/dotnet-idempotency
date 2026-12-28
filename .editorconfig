@@ -1,3 +1,4 @@
+# Copyright © Erickson Lopez. MIT License.
 # Top-most EditorConfig file
 root = true
 
@@ -116,7 +117,6 @@ dotnet_diagnostic.IDE1006.severity = warning
 
 # XML Documentation Diagnostics
 dotnet_diagnostic.CS1591.severity = warning
-dotnet_diagnostic.CS159.severity = error
 
 # Source Files Specific Rules
 [src/**.cs]
@@ -127,15 +127,19 @@ dotnet_diagnostic.CA1305.severity = warning
 
 # Test Files Specific Rules (Allow underscores in test method names)
 [tests/**.cs]
+dotnet_diagnostic.IDE1006.severity = none
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CS1591.severity = none
 dotnet_diagnostic.CA1852.severity = none
 dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA1305.severity = none
 dotnet_diagnostic.xUnit1051.severity = warning
 
 # Benchmark and Sample Files Specific Rules
 [{benchmarks,samples}/**.cs]
+dotnet_diagnostic.IDE1006.severity = none
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CS1591.severity = none
 dotnet_diagnostic.CA1852.severity = none
+dotnet_diagnostic.CA1305.severity = none
 

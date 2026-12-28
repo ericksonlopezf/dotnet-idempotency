@@ -269,5 +269,42 @@ function createMockCore() {
     console.log('✅ Test 8 Passed: Point 4 (Sub-break score) triggers conditional Stryker');
   }
 
-  console.log('\n🎉 ALL 8 TESTS PASSED SUCCESSFULLY!');
+  // Test 9: Point 4b - Incomplete package matrix (< 13 packages) triggers conditional Stryker
+  {
+    const mockContext = {
+      repo: { owner: 'ericksonlopezf', repo: 'test-repo' },
+      sha: 'partialMatrixSha0005'
+    };
+    const freshDate = new Date().toISOString();
+    const mockGithub = {
+      rest: {
+        repos: {
+          listCommits: async () => ({
+            data: [{ sha: 'partialMatrixSha0005', commit: { committer: { date: freshDate } } }]
+          }),
+          getCombinedStatusForRef: async () => ({
+            data: {
+              statuses: [{
+                context: 'mutation-testing/stryker',
+                state: 'success',
+                description: 'Stryker: 100% (1/13 packages) - ✅ HIGH',
+                updated_at: freshDate
+              }]
+            }
+          })
+        },
+        actions: {
+          listWorkflowRuns: async () => ({ data: { workflow_runs: [] } })
+        }
+      }
+    };
+
+    const mockCore = createMockCore();
+    const result = await verifyMutationGate({ github: mockGithub, context: mockContext, core: mockCore });
+    assert.strictEqual(result.needsStryker, true, 'Partial 1/13 package matrix must NOT pass release gate');
+    assert.strictEqual(result.canProceed, false);
+    console.log('✅ Test 9 Passed: Point 4b (Incomplete 1/13 package matrix) triggers conditional Stryker');
+  }
+
+  console.log('\n🎉 ALL 9 TESTS PASSED SUCCESSFULLY!');
 })();

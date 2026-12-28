@@ -1,4 +1,4 @@
-# Copyright © Erickson Lopez. MIT License.
+# Copyright (c) Erickson Lopez. MIT License.
 [CmdletBinding()]
 param()
 
@@ -8,7 +8,8 @@ Write-Host "=== Verifying Markdown Links & Absolute Path Invariants ===" -Foregr
 
 $violations = @()
 
-$mdFiles = Get-ChildItem -Path @("docs", "README.md", "CONTRIBUTING.md", "SECURITY.md", "SUPPORT.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md") -Recurse -Filter "*.md" -File
+$mdFiles = Get-ChildItem -Path @("docs", "README.md", "CONTRIBUTING.md", "SECURITY.md", "SUPPORT.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md") -Recurse -Filter "*.md" -File |
+    Where-Object { $_.FullName -notmatch '[\\/](docs[\\/]audits|audit-reports)[\\/]' }
 foreach ($file in $mdFiles) {
     $content = Get-Content -Path $file.FullName -Raw
 

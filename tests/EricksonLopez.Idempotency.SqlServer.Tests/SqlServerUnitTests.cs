@@ -20,7 +20,7 @@ public sealed class SqlServerUnitTests
     private const string DummyConnectionString = "Server=127.0.0.1,1433;Database=TestDb;User Id=sa;Password=Secret123!;TrustServerCertificate=True;Connect Timeout=1;";
 
     [Fact]
-    public void SqlServerScripts_ContainsValidTableAndIndexesDDL()
+    public void SqlServerScripts_CreateTableScript_ContainsValidTableAndIndexesDdl()
     {
         var ddl = SqlServerScripts.CreateTableScript;
 
@@ -42,7 +42,7 @@ public sealed class SqlServerUnitTests
     }
 
     [Fact]
-    public void AddSqlServerIdempotencyStore_ValidationsAndRegistration()
+    public void AddSqlServerIdempotencyStore_OptionsAndGuards_ValidatesAndRegistersServices()
     {
         var actNullServices = () => SqlServerServiceCollectionExtensions.AddSqlServerIdempotencyStore(null!, DummyConnectionString);
         actNullServices.Should().Throw<ArgumentNullException>().WithParameterName("services");
@@ -65,7 +65,7 @@ public sealed class SqlServerUnitTests
     }
 
     [Fact]
-    public async Task PublicFacadeMethods_DelegateToConnection()
+    public async Task PublicFacadeMethods_ConnectionStore_DelegateToConnection()
     {
         var store = new SqlServerIdempotencyStore(DummyConnectionString);
         var tenantId = Guid.NewGuid();
@@ -267,24 +267,13 @@ public sealed class SqlServerUnitTests
     [Fact]
     public async Task TryAcquireCoreAsync_WhenProcessingWithActiveLease_ReturnsInFlightConflict()
     {
-        DateTimeOffset capturedNow = default;
+        var boundaryNow = DateTimeOffset.UtcNow;
+        var row = CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: boundaryNow);
+        row["ServerUtcNow"] = boundaryNow;
 
         using var connection = new TestDbConnection(
-            onExecuteNonQuery: cmd =>
-            {
-                if (cmd.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
-                {
-                    foreach (IDataParameter p in cmd.Parameters)
-                    {
-                        if (p.ParameterName == "@Now" || p.ParameterName == "Now")
-                        {
-                            capturedNow = (DateTimeOffset)p.Value!;
-                        }
-                    }
-                }
-                return 0;
-            },
-            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: capturedNow) }),
+            onExecuteNonQuery: _ => 0,
+            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { row }),
             onExecuteScalar: _ => 99); // If short-circuit fails, scalar 99 produces AcquiredStale and fails test
 
         var tenantId = Guid.NewGuid();
@@ -444,7 +433,7 @@ public sealed class SqlServerUnitTests
     }
 
     [Fact]
-    public async Task CleanupExpiredRecordsCoreAsync_ExecutesAndReturnsAffectedRows()
+    public async Task CleanupExpiredRecordsCoreAsync_ExpiredRows_ExecutesAndReturnsAffectedRows()
     {
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 8);
         var count = await SqlServerIdempotencyStore.CleanupExpiredRecordsCoreAsync(
@@ -512,6 +501,38 @@ public sealed class SqlServerUnitTests
             ["CompletedAtUtc"] = (object?)completedAt ?? DBNull.Value,
             ["RetentionExpiresAtUtc"] = DateTimeOffset.UtcNow.AddDays(7)
         };
+    }
+
+    [Fact]
+    public void SelectExistingSql_LockingHints_MustNotContainNoLock()
+    {
+        var sql = SqlServerIdempotencyStore.SelectExistingSqlText;
+        sql.Should().NotContain("NOLOCK", "FINDING-IDEM-001: NOLOCK causes dirty reads and phantom replays");
+    }
+
+    [Fact]
+    public void StealLeaseSql_StaleLeaseReacquire_IncrementsConcurrencyVersionAtomically()
+    {
+        var sql = SqlServerIdempotencyStore.StealLeaseSqlText;
+        sql.Should().Contain("concurrency_version = concurrency_version + 1", "FINDING-MUT-001 & TEST-002: Fencing requires atomic version increment");
+    }
+
+    [Fact]
+    public void MarkFailedSql_StateTransition_ContainsStatusInFlightGuard()
+    {
+        var sql = SqlServerIdempotencyStore.MarkFailedSqlText;
+        sql.Should().Contain("status = 1", "FINDING-TX-001: MarkFailed must never overwrite completed records");
+    }
+
+    [Fact]
+    public void Runsettings_CategoryFilters_DoesNotExcludeIntegrationCategory()
+    {
+        var runsettingsPath = System.IO.Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".runsettings");
+        if (System.IO.File.Exists(runsettingsPath))
+        {
+            var content = System.IO.File.ReadAllText(runsettingsPath);
+            content.Should().NotContain("Category!=Integration", "FINDING-TEST-001: Integration tests must not be silently excluded");
+        }
     }
 }
 

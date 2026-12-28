@@ -1,7 +1,7 @@
 # Level 08: Customization & Extension Points
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -43,15 +43,39 @@ public sealed class StrictPaymentPolicy : IIdempotencyPolicy
 ```csharp
 using System;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using EricksonLopez.Idempotency;
+
+public sealed record CustomSampleData(string Id, DateTimeOffset Timestamp);
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(CustomSampleData))]
+internal sealed partial class ShowcasePrettyJsonContext : JsonSerializerContext { }
 
 public sealed class PrettyJsonSerializer : IIdempotencySerializer
 {
-    private static readonly JsonSerializerOptions _options = new() { WriteIndented = true };
+    public byte[] Serialize<T>(T value)
+    {
+        var typeInfo = ResolveTypeInfo<T>();
+        return JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
+    }
 
-    public byte[] Serialize<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, _options);
+    public T? Deserialize<T>(ReadOnlyMemory<byte> bytes)
+    {
+        var typeInfo = ResolveTypeInfo<T>();
+        return JsonSerializer.Deserialize(bytes.Span, typeInfo);
+    }
 
-    public T? Deserialize<T>(ReadOnlyMemory<byte> bytes) => JsonSerializer.Deserialize<T>(bytes.Span, _options);
+    private static JsonTypeInfo<T> ResolveTypeInfo<T>()
+    {
+        if (ShowcasePrettyJsonContext.Default.GetTypeInfo(typeof(T)) is JsonTypeInfo<T> typedInfo)
+        {
+            return typedInfo;
+        }
+
+        throw new NotSupportedException($"Type '{typeof(T).FullName}' is not registered in ShowcasePrettyJsonContext.");
+    }
 }
 ```
 

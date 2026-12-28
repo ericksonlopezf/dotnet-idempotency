@@ -81,7 +81,6 @@ public sealed class IdempotencyCleanupServiceTests
         var sp = services.BuildServiceProvider();
         var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
 
-        // Create an expired record in store
         var tenantId = Guid.NewGuid();
         var key = new IdempotencyKey("exp-key");
         var claim = await testStore.TryAcquireAsync(tenantId, "test", key, "fp", TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10));

@@ -7,12 +7,15 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>EricksonLopez.Idempotency.Showcase</RootNamespace>
     <AssemblyName>EricksonLopez.Idempotency.Showcase</AssemblyName>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <IsAotCompatible>false</IsAotCompatible>
     <IsPackable>false</IsPackable>
     <IsTestProject>false</IsTestProject>
     <SonarQubeExclude>true</SonarQubeExclude>
+    <NoWarn>$(NoWarn);CA1707;IDE1006;CA1848;CA2007;CA1861;CA1859;CA1852;CA1031;CA1303;CA1812</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,13 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.SqlClient" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="Microsoft.Extensions.Logging" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
-    <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,7 @@
 # Request Fingerprinting & Payload Collision Protection
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -26,17 +26,26 @@ If the server blindly replays the response of Request 1 for Request 2:
 To prevent payload collisions and malicious key tampering, `EricksonLopez.Idempotency` calculates a canonical **SHA-256 Request Fingerprint**.
 
 ```text
-Fingerprint = Hex(SHA-256(OperationName + ':' + Scope + ':' + TenantId + ':' + AuthenticatedSubject + ':' + PayloadBytes))
+CanonicalFrame = LP32(OperationName) || LP32(Scope) || LP32(TenantId) || LP32(AuthenticatedSubject) || LE32(PayloadBytes.Length) || PayloadBytes
+Fingerprint    = UppercaseHex(SHA-256(CanonicalFrame))
 ```
+*(Each string field is encoded as a 4-byte little-endian UTF-8 byte length (`-1` when `null`) followed by its UTF-8 bytes, eliminating delimiter-injection collisions and `null`-vs-empty ambiguity.)*
 
 ### Implementation Details:
-`IdempotencyFingerprintHasher` uses `IncrementalHash` on .NET 10 to compute the hash with **minimal heap allocations on typical short-string operation paths** and high throughput.
-For strings whose UTF-8 encoding fits in 256 bytes or fewer, the implementation uses `stackalloc` and avoids heap allocations. Longer strings (e.g., large scope identifiers) fall back to `Encoding.UTF8.GetBytes`, which allocates on the heap. `Convert.ToHexString` also allocates the result string on the heap.
+`IdempotencyFingerprintHasher` computes the canonical SHA-256 digest on .NET 10 using `stackalloc` for canonical frames up to `1024` bytes (`StackAllocThresholdBytes = 1024`) and `ArrayPool<byte>.Shared` for larger frames, avoiding heap buffer allocations on typical request paths (`Convert.ToHexString` allocates only the 64-char hex output string).
 
 ```csharp
+using System;
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace EricksonLopez.Idempotency;
+
 public sealed class IdempotencyFingerprintHasher : IIdempotencyFingerprintGenerator
 {
-    private static readonly byte[] _colonSeparator = [(byte)':'];
+    private const int StackAllocThresholdBytes = 1024;
 
     public static string Compute(
         string operationName,
@@ -45,35 +54,50 @@ public sealed class IdempotencyFingerprintHasher : IIdempotencyFingerprintGenera
         string? authenticatedSubject,
         ReadOnlySpan<byte> payloadBytes)
     {
-        using var incrementalHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var opByteCount = operationName is null ? 0 : Encoding.UTF8.GetByteCount(operationName);
+        var scopeByteCount = scope is null ? 0 : Encoding.UTF8.GetByteCount(scope);
+        var tenantByteCount = tenantId is null ? 0 : Encoding.UTF8.GetByteCount(tenantId);
+        var subjectByteCount = authenticatedSubject is null ? 0 : Encoding.UTF8.GetByteCount(authenticatedSubject);
 
-        Span<byte> tempBuffer = stackalloc byte[256];
+        var totalBytes = checked(
+            (5 * sizeof(int)) +
+            opByteCount +
+            scopeByteCount +
+            tenantByteCount +
+            subjectByteCount +
+            payloadBytes.Length);
 
-        AppendUtf8String(incrementalHash, operationName, tempBuffer);
-        incrementalHash.AppendData(_colonSeparator);
+        Span<byte> hashOutput = stackalloc byte[SHA256.HashSizeInBytes];
 
-        AppendUtf8String(incrementalHash, scope, tempBuffer);
-        incrementalHash.AppendData(_colonSeparator);
-
-        AppendUtf8String(incrementalHash, tenantId, tempBuffer);
-        incrementalHash.AppendData(_colonSeparator);
-
-        if (!string.IsNullOrEmpty(authenticatedSubject))
+        if (totalBytes <= StackAllocThresholdBytes)
         {
-            AppendUtf8String(incrementalHash, authenticatedSubject, tempBuffer);
+            Span<byte> buffer = stackalloc byte[totalBytes];
+            WriteCanonicalFrame(buffer, operationName, opByteCount, scope, scopeByteCount, tenantId, tenantByteCount, authenticatedSubject, subjectByteCount, payloadBytes);
+            SHA256.HashData(buffer, hashOutput);
+            return Convert.ToHexString(hashOutput);
         }
-        incrementalHash.AppendData(_colonSeparator);
 
-        if (!payloadBytes.IsEmpty)
+        var rented = ArrayPool<byte>.Shared.Rent(totalBytes);
+        try
         {
-            incrementalHash.AppendData(payloadBytes);
+            var span = rented.AsSpan(0, totalBytes);
+            WriteCanonicalFrame(span, operationName, opByteCount, scope, scopeByteCount, tenantId, tenantByteCount, authenticatedSubject, subjectByteCount, payloadBytes);
+            SHA256.HashData(span, hashOutput);
+            return Convert.ToHexString(hashOutput);
         }
-
-        Span<byte> hashOutput = stackalloc byte[32];
-        incrementalHash.GetHashAndReset(hashOutput);
-
-        return Convert.ToHexString(hashOutput);
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
+
+    public string GenerateFingerprint(
+        string operationName,
+        string scope,
+        string tenantId,
+        string? authenticatedSubject,
+        ReadOnlySpan<byte> payloadBytes) =>
+        Compute(operationName, scope, tenantId, authenticatedSubject, payloadBytes);
 }
 ```
 

@@ -8,7 +8,7 @@ Rejected
 
 **Status**: Rejected (for Core) / Deferred (for Redis package)  
 **Date**: 2026-08-27  
-**Author**: Erickson López  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
 **Tags**: fusioncache, caching, redis, dependencies, storage-layer
 

@@ -1,7 +1,7 @@
 # EricksonLopez.Idempotency — Frequently Asked Questions
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -88,9 +88,9 @@ app.MapPost("/api/orders", Handler)
 
 ```csharp
 var key = new IdempotencyKey("my-key-value");
-var key = IdempotencyKey.Create(correlationId);     // from Guid
-var key = IdempotencyKey.CreateNew();               // random UUID
-bool ok = IdempotencyKey.TryParse(rawString, out var key);
+var keyFromGuid = IdempotencyKey.Create(correlationId); // from Guid
+var randomKey = IdempotencyKey.NewKey();                 // random UUID
+bool ok = IdempotencyKey.TryParse(rawString, out var parsedKey);
 ```
 
 The value must be a non-null, non-empty string. UUIDs are recommended for uniqueness.
@@ -122,25 +122,25 @@ Not via configuration — fingerprinting is a core safety guarantee. To bypass c
 | Store | Use case |
 |---|---|
 | `InMemoryIdempotencyStore` | Unit tests, local dev, single-process |
-| `PostgreSqlIdempotencyStore` | Production — PostgreSQL with `ON CONFLICT DO NOTHING` |
-| `SqlServerIdempotencyStore` | Production — SQL Server with `MERGE WITH HOLDLOCK` |
-| `MySqlIdempotencyStore` | Production — MySQL with `INSERT IGNORE` |
-| `MariaDbIdempotencyStore` | Production — MariaDB with `INSERT IGNORE` |
-| `OracleIdempotencyStore` | Production — Oracle with `MERGE INTO ... USING DUAL` |
-| `SQLiteIdempotencyStore` | Local dev, embedded, integration tests |
+| `PostgreSqlIdempotencyStore` | Production — PostgreSQL Pure ADO.NET with `ON CONFLICT DO NOTHING` |
+| `SqlServerIdempotencyStore` | Production — SQL Server Pure ADO.NET with `IF NOT EXISTS ... WITH (UPDLOCK, HOLDLOCK)` |
+| `MySqlIdempotencyStore` | Production — MySQL Pure ADO.NET with `INSERT INTO` + `1062` duplicate-key catch + CAS `UPDATE` |
+| `MariaDbIdempotencyStore` | Production — MariaDB Pure ADO.NET with `INSERT INTO` + `1062` duplicate-key catch (native `UUID`) + CAS `UPDATE` |
+| `OracleIdempotencyStore` | Production (JIT) — Oracle Pure ADO.NET with `INSERT INTO` + `ORA-00001` catch + CAS `UPDATE` |
+| `SqliteIdempotencyStore` | Local dev, embedded, integration tests (`INSERT INTO` + constraint catch `1555`/`2067`/`19` + CAS `UPDATE` + `ITransactionalIdempotencyStore`) |
 | `RedisIdempotencyStore` | High-throughput, low-latency, edge scenarios |
 
 ---
 
 ### Can I use `InMemoryIdempotencyStore` in production?
 
-No. It does not persist across restarts and provides no cross-process coordination. Use it only for unit tests and local development. For integration tests with real database schemas, use `SQLiteIdempotencyStore`.
+No. It does not persist across restarts and provides no cross-process coordination. Use it only for unit tests and local development. For integration tests with real database schemas, use `SqliteIdempotencyStore`.
 
 ---
 
 ### Which stores support `ITransactionalIdempotencyStore`?
 
-PostgreSQL, SQL Server, MySQL, MariaDB, and Oracle. Redis and SQLite do **not** implement `ITransactionalIdempotencyStore`. SQLite can still participate in transactions if you manage the connection externally, but the interface overloads are not available.
+All six relational stores implement `ITransactionalIdempotencyStore`: PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, and SQLite. `RedisIdempotencyStore` and `InMemoryIdempotencyStore` implement `IIdempotencyStore` only because they do not participate in ADO.NET database transactions.
 
 ---
 
@@ -187,14 +187,29 @@ Use `store.Clear()` between test cases to reset state. Use `new InMemoryIdempote
 var fakeTime = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
 var store = new InMemoryIdempotencyStore(fakeTime);
 
+var tenantId = Guid.Empty;
+var key = new IdempotencyKey("order-42");
+
 // Acquire with 1-second lease
-await store.TryAcquireAsync(..., leaseDuration: TimeSpan.FromSeconds(1), ...);
+await store.TryAcquireAsync(
+    tenantId,
+    "POST /orders",
+    key,
+    fingerprint: "sha256-order-42",
+    leaseDuration: TimeSpan.FromSeconds(1),
+    retentionDuration: TimeSpan.FromMinutes(10));
 
 // Advance clock — lease is now expired
 fakeTime.Advance(TimeSpan.FromSeconds(5));
 
 // Next acquire returns AcquiredStale (lease stolen)
-var result = await store.TryAcquireAsync(...);
+var result = await store.TryAcquireAsync(
+    tenantId,
+    "POST /orders",
+    key,
+    fingerprint: "sha256-order-42",
+    leaseDuration: TimeSpan.FromSeconds(30),
+    retentionDuration: TimeSpan.FromMinutes(10));
 Assert.Equal(ClaimResultStatus.AcquiredStale, result.Status);
 ```
 
@@ -206,7 +221,7 @@ Assert.Equal(ClaimResultStatus.AcquiredStale, result.Status);
 
 The library is designed for near-zero allocation in the hot path:
 - `IdempotencyKey` and `IdempotencyScope` are `readonly record struct` (stack-allocated).
-- SHA-256 fingerprinting uses `stackalloc byte[]` (no heap allocation under 256 bytes).
+- SHA-256 fingerprinting uses `stackalloc byte[]` up to `1024` framed bytes (zero heap allocation on the hot path, with `ArrayPool<byte>.Shared` fallback for larger payloads).
 - `IdempotencyClaimResult` is a `record` (single heap allocation per request).
 - JSON serialization uses source-generated context — no reflection, no dynamic code gen.
 
@@ -232,7 +247,7 @@ Use a relational store when:
 
 The library emits signals via `IdempotencyDiagnostics`:
 - **ActivitySource**: distributed traces for each idempotency execution.
-- **Meter**: counters for `requests`, `executions`, `completed`, `replayed`, `duplicates`, `conflicts`, `failed`, `fingerprint_mismatch`; histograms for `duration` and `storage_latency`.
+- **Meter**: counters for `requests`, `executions`, `completed`, `replayed`, `duplicates`, `conflicts`, `failed`, `fingerprint_mismatch`, `lease_loss`, `store_outage`; histograms for `duration` and `storage_latency`.
 
 ```csharp
 builder.Services.AddOpenTelemetry()

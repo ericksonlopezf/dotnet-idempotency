@@ -1,7 +1,7 @@
 # Level 07: Scalability, Multi-Tenancy & TTL Cleanup
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 

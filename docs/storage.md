@@ -1,7 +1,7 @@
 # Storage SPI & Multi-Database Persistence
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -54,14 +54,14 @@ public interface IIdempotencyStore
 
 | Dialect Project | Underlying Driver | Atomic Insertion Mechanism | Lease Stealing / CAS |
 |---|---|---|---|
-| `EricksonLopez.Idempotency.PostgreSql` | `Npgsql` | `ON CONFLICT (tenant_id, scope, idempotency_key) DO NOTHING` | `UPDATE ... WHERE ... RETURNING concurrency_version` |
-| `EricksonLopez.Idempotency.SqlServer` | `Microsoft.Data.SqlClient` | `IF NOT EXISTS (...) INSERT ...` | `UPDATE ... OUTPUT INSERTED.concurrency_version` |
-| `EricksonLopez.Idempotency.MySql` | `MySqlConnector` | `INSERT IGNORE INTO ...` | `UPDATE ... WHERE (status = 1 AND lease_expires_at < @Now) ...` |
-| `EricksonLopez.Idempotency.MariaDb` | `MySqlConnector` | `INSERT IGNORE INTO ...` | `UPDATE ... WHERE (status = 1 AND lease_expires_at < @Now) ...` |
-| `EricksonLopez.Idempotency.Oracle` | `Oracle.ManagedDataAccess.Core` | `MERGE INTO ... USING DUAL ...` | `UPDATE ... RETURNING concurrency_version INTO ...` |
-| `EricksonLopez.Idempotency.Sqlite` | `Microsoft.Data.Sqlite` | `INSERT OR IGNORE INTO ...` | `UPDATE ... WHERE ... RETURNING concurrency_version` |
-| `EricksonLopez.Idempotency.Redis` | `StackExchange.Redis` | Atomic Lua script (`EVAL`) checking key existence | Atomic Lua CAS verifying owner token and lease expiration |
-| `EricksonLopez.Idempotency.Testing` | In-Memory Engine | `ConcurrentDictionary.TryAdd` | `ConcurrentDictionary.TryUpdate` |
+| `EricksonLopez.Idempotency.PostgreSql` | `Npgsql` | `ON CONFLICT (tenant_id, scope, idempotency_key) DO NOTHING` | `UPDATE ... WHERE concurrency_version = @ExpectedVersion ... RETURNING concurrency_version` |
+| `EricksonLopez.Idempotency.SqlServer` | `Microsoft.Data.SqlClient` | `IF NOT EXISTS (... WITH (UPDLOCK, HOLDLOCK)) INSERT ...` | `UPDATE ... WHERE concurrency_version = @ExpectedVersion AND ...` |
+| `EricksonLopez.Idempotency.MySql` | `MySqlConnector` | `INSERT INTO ...` (`MySqlException` `1062` unique-key catch) | `UPDATE ... WHERE concurrency_version = @ExpectedVersion AND ...` |
+| `EricksonLopez.Idempotency.MariaDb` | `MySqlConnector` | `INSERT INTO ...` (`MySqlException` `1062` unique-key catch, native `UUID`) | `UPDATE ... WHERE concurrency_version = @ExpectedVersion AND ...` |
+| `EricksonLopez.Idempotency.Oracle` | `Oracle.ManagedDataAccess.Core` | `INSERT INTO ...` (`ORA-00001` unique-violation catch) | `UPDATE ... WHERE concurrency_version = :ExpectedVersion AND ...` |
+| `EricksonLopez.Idempotency.Sqlite` | `Microsoft.Data.Sqlite` | `INSERT INTO ...` (`SqliteException` `1555`/`2067`/`19` unique-constraint catch) | `UPDATE ... WHERE concurrency_version = @ExpectedVersion AND ...` |
+| `EricksonLopez.Idempotency.Redis` | `StackExchange.Redis` | Atomic Lua script (`EVAL`) checking hash existence | Atomic Lua CAS verifying owner token, version, and status |
+| `EricksonLopez.Idempotency.Testing` | In-Memory Engine | `ConcurrentDictionary.TryAdd` on `(TenantId, Scope, Key)` tuple | `ConcurrentDictionary.TryUpdate` CAS loop |
 
 ---
 
@@ -71,8 +71,8 @@ While relational SQL providers use ACID transactions and monotonic `concurrency_
 
 Key characteristics:
 - **Atomicity**: The acquire, complete, and fail transitions run atomically inside Redis single-threaded script execution.
-- **Multi-Tenancy**: Keys are formatted as `{tenantId}:{scope}:{idempotencyKey}` with TTLs mapped to retention durations.
-- **Correctness Boundary**: Redis guarantees atomic claims and state transitions; however, it does not participate in relational database transactions. For transactional outbox patterns, use relational providers implementing `ITransactionalIdempotencyStore` (see [ADR-013](adr/adr-013-no-idistributedcache-abstraction.md)).
+- **Multi-Tenancy**: Keys are formatted as `{prefix}{tenantId:D}:{escapedScope}:{idempotencyKey}` (percent-escaping `:` and `%` in scopes to prevent delimiter collisions) with `PEXPIRE` TTLs mapped to lease and retention durations.
+- **Correctness & Failover Boundary**: Redis guarantees atomic single-master claims and state transitions; however, it does not implement `ITransactionalIdempotencyStore`, must run with `maxmemory-policy noeviction` on the idempotency keyspace (LRU eviction would permit duplicate execution), and asynchronous master-to-replica failover in Redis Sentinel/Cluster can lose un-replicated keys. For strict ACID financial guarantees and transactional outbox patterns, use relational providers implementing `ITransactionalIdempotencyStore` (see [ADR-013](adr/adr-013-no-idistributedcache-abstraction.md)).
 
 ---
 

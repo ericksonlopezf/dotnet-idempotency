@@ -1,4 +1,4 @@
-# Copyright © Erickson Lopez. MIT License.
+# Copyright (c) Erickson Lopez. MIT License.
 <#
 .SYNOPSIS
     Generates and synchronizes all Stryker.NET mutation testing configuration profiles.
@@ -82,17 +82,17 @@ foreach ($pkg in $packages) {
         }
     } else {
         [System.IO.File]::WriteAllText($targetPath, $jsonContent, [System.Text.Encoding]::UTF8)
-        Write-Host "  ✅ Generated $fileName" -ForegroundColor Green
+        Write-Host "  [OK] Generated $fileName" -ForegroundColor Green
     }
 }
 
 if ($VerifyOnly) {
     if ($mismatches.Count -gt 0) {
-        Write-Host "`n❌ Stryker configuration verification failed:" -ForegroundColor Red
+        Write-Host "`n[FAIL] Stryker configuration verification failed:" -ForegroundColor Red
         $mismatches | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
         exit 1
     }
-    Write-Host "`n✅ All 13 Stryker configuration profiles are synchronized and valid." -ForegroundColor Green
+    Write-Host "`n[OK] All 13 Stryker configuration profiles are synchronized and valid." -ForegroundColor Green
 } else {
     Write-Host "`nSuccessfully synchronized all $($packages.Count) Stryker configuration profiles." -ForegroundColor Green
 }

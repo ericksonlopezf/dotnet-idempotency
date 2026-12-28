@@ -13,6 +13,8 @@ namespace EricksonLopez.Idempotency;
 /// <para>
 /// Leading and trailing white-space characters are trimmed before storage.
 /// The stored value is the trimmed form of the input — not the original string.
+/// An uninitialized <see langword="default"/>(<see cref="IdempotencyKey"/>) instance equals <see cref="Empty"/>,
+/// has <see cref="IsEmpty"/> equal to <see langword="true"/>, and exposes an empty <see cref="Value"/>.
 /// </para>
 /// </remarks>
 public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComparable<IdempotencyKey>, IComparable
@@ -38,8 +40,8 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
     /// Initializes a new instance of the <see cref="IdempotencyKey"/> struct.
     /// </summary>
     /// <param name="value">The unique string key supplied by the client or producer.</param>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> exceeds 128 characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, consists only of white-space characters, or contains control characters.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> exceeds 128 characters.</exception>
     public IdempotencyKey(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
@@ -47,6 +49,10 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
         if (trimmed.Length > 128)
         {
             throw new ArgumentOutOfRangeException(nameof(value), "Idempotency key cannot exceed 128 characters.");
+        }
+        if (ContainsControlCharacters(trimmed))
+        {
+            throw new ArgumentException("Idempotency key cannot contain ASCII or Unicode control characters.", nameof(value));
         }
         _value = trimmed;
     }
@@ -56,16 +62,16 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
     /// </summary>
     /// <param name="value">The unique string key.</param>
     /// <returns>A validated <see cref="IdempotencyKey"/> instance.</returns>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> exceeds 128 characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, consists only of white-space characters, or contains control characters.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> exceeds 128 characters.</exception>
     public static IdempotencyKey Create(string value) => new(value);
 
     /// <summary>
-    /// Creates a new <see cref="IdempotencyKey"/> from the specified <see cref="Guid"/>.
+    /// Formats a non-empty <see cref="Guid"/> into a 32-character lowercase hyphenless (<c>"N"</c>) <see cref="IdempotencyKey"/>.
     /// </summary>
-    /// <param name="identifier">The unique identifier.</param>
-    /// <returns>A new <see cref="IdempotencyKey"/> instance initialized with the hyphenless string representation of the identifier.</returns>
-    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see cref="Guid.Empty"/></exception>
+    /// <param name="identifier">Non-empty GUID formatted via <c>"N"</c> specifier without heap-allocating intermediate strings beyond the final key.</param>
+    /// <returns>A validated 32-character <see cref="IdempotencyKey"/> representing <paramref name="identifier"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see cref="Guid.Empty"/>.</exception>
     public static IdempotencyKey Create(Guid identifier)
     {
         if (identifier == Guid.Empty)
@@ -73,14 +79,14 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
             throw new ArgumentException("Idempotency key cannot be created from Guid.Empty.", nameof(identifier));
         }
 
-        return new IdempotencyKey(identifier.ToString("N"));
+        return new IdempotencyKey(string.Create(32, identifier, static (span, id) => id.TryFormat(span, out _, "N")));
     }
 
     /// <summary>
     /// Generates a new random <see cref="IdempotencyKey"/> using a cryptographically unique identifier.
     /// </summary>
     /// <returns>A new <see cref="IdempotencyKey"/> initialized with a newly generated identifier.</returns>
-    public static IdempotencyKey NewKey() => new(Guid.NewGuid().ToString("N"));
+    public static IdempotencyKey NewKey() => Create(Guid.NewGuid());
 
     /// <summary>
     /// Attempts to parse a string into an <see cref="IdempotencyKey"/>.
@@ -100,7 +106,7 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
         }
 
         var trimmed = candidate.Trim();
-        if (trimmed.Length > 128)
+        if (trimmed.Length > 128 || ContainsControlCharacters(trimmed))
         {
             key = default;
             return false;
@@ -110,6 +116,19 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
         return true;
     }
 
+    private static bool ContainsControlCharacters(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (char.IsControl(ch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <inheritdoc />
     public override string ToString() => Value;
 
@@ -117,7 +136,7 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
     public int CompareTo(IdempotencyKey other) => string.Compare(Value, other.Value, StringComparison.Ordinal);
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException"><paramref name="obj"/> is not of type <see cref="IdempotencyKey"/></exception>
+    /// <exception cref="ArgumentException"><paramref name="obj"/> is not of type <see cref="IdempotencyKey"/>.</exception>
     public int CompareTo(object? obj)
     {
         if (obj is null) return 1;
@@ -169,7 +188,7 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
     /// </summary>
     /// <param name="value">The string value to convert.</param>
     /// <returns>A new <see cref="IdempotencyKey"/> initialized with the specified value.</returns>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> exceeds 128 characters</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see langword="null"/>, empty, consists only of white-space characters, or contains control characters.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> exceeds 128 characters.</exception>
     public static explicit operator IdempotencyKey(string value) => new(value);
 }

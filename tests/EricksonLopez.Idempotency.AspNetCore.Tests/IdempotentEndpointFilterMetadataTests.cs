@@ -146,6 +146,7 @@ public sealed class IdempotentEndpointFilterMetadataTests
     private static EndpointFilterInvocationContext CreateContextWithMetadata(string? key, string body, IdempotentAttribute attribute)
     {
         var httpContext = new DefaultHttpContext();
+        httpContext.Items["TenantId"] = Guid.Parse("11111111-1111-1111-1111-111111111111");
         if (key != null)
         {
             httpContext.Request.Headers["Idempotency-Key"] = key;

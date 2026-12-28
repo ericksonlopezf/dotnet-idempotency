@@ -1,31 +1,19 @@
 # Copyright © Erickson Lopez. MIT License.
 name: Publish NuGet
 
-# ─── Triggers ─────────────────────────────────────────────────────────────────
-# 1. Automatic: Triggered by Release Please when a release PR is merged.
-#    The workflow_dispatch input 'version' will be set to the new SemVer.
-# 2. Manual: Also triggered by pushing a 'v*.*.*' tag manually (legacy support).
-# 3. Manual dispatch: Via GitHub UI for debugging.
-#
-# Automatic versioning flow:
-#   Commit with Conventional prefix (e.g. 'feat:') →
-#   release-please.yml creates/updates Release PR →
-#   Maintainer merges Release PR →
-#   release-please creates GitHub Release + tag vX.Y.Z →
-#   release-please triggers this workflow via workflow_dispatch →
-#   Verify Mutation Gate (run Stryker if needed) → Pack → Sign → Attest → Publish to NuGet.org
-# ─────────────────────────────────────────────────────────────────────────────────
-
 on:
   push:
     tags:
-      - "v*.*.*"           # Legacy: manual tag push still works
+      - "v*.*.*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to publish (e.g. 1.2.3 — without 'v' prefix)"
+        description: "Version to publish (e.g. 3.0.0 or 3.0.0-rc.1 — without 'v' prefix)"
         required: false
         type: string
+
+permissions:
+  contents: read
 
 env:
   DOTNET_NOLOGO: true
@@ -65,16 +53,18 @@ jobs:
     needs: mutation-gate-check
     if: needs.mutation-gate-check.outputs.needs_stryker == 'true'
     permissions:
-      contents: write
+      contents: read
       statuses: write
       actions: read
     uses: ./.github/workflows/mutation-testing.yml
     with:
       mutation-level: "Standard"
+      run-all: true
+    secrets: inherit
 
-  # ─── Job 3: Publish to NuGet (Strict Quality Gate Required) ────────────────
-  publish:
-    name: Pack & Publish
+  # ─── Job 3: Isolated Build, Test & Signed Pack ─────────────────────────────
+  build-and-pack:
+    name: Build, Test & Pack Signed Artifacts
     needs: [mutation-gate-check, stryker-gate]
     if: |
       always() &&
@@ -85,11 +75,9 @@ jobs:
       )
     runs-on: ubuntu-latest
     permissions:
-      id-token: write        # Required for Sigstore OIDC attestation
-      contents: write        # Required for GitHub Release creation
-      attestations: write    # Required for actions/attest-build-provenance
-      statuses: read
-      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.VERSION }}
 
     steps:
       - name: Checkout
@@ -97,47 +85,58 @@ jobs:
         with:
           fetch-depth: 0
 
-      # ─── Resolve version ──────────────────────────────────────────────────────
-      # Priority: workflow_dispatch input → git tag → fallback to Directory.Build.props
-      - name: Resolve version
+      - name: Resolve and validate SemVer version
         id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [ -n "$INPUT_VERSION" ]; then
-            echo "VERSION=$INPUT_VERSION" >> $GITHUB_OUTPUT
-            echo "Resolved version from workflow_dispatch input: $INPUT_VERSION"
+            VERSION="$INPUT_VERSION"
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
-            echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-            echo "Resolved version from git tag: $VERSION"
           else
-            VERSION=$(grep -oP '(?<=<VersionPrefix>)[^<]+' Directory.Build.props || echo "1.0.0")
-            echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-            echo "Resolved version from Directory.Build.props: $VERSION"
+            VERSION=$(grep -oP '(?<=<VersionPrefix>)[^<]+' Directory.Build.props || true)
+            if [ -z "$VERSION" ]; then
+              echo "::error::Failed to resolve VersionPrefix from Directory.Build.props"
+              exit 1
+            fi
           fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid SemVer version string '$VERSION'"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved validated version: $VERSION"
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
-      # ─── Strong Name key ──────────────────────────────────────────────────────
-      - name: Restore Strong Name key
+      - name: Run Governance Compliance Gate
+        shell: pwsh
+        run: ./scripts/verify-compliance.ps1
+
+      - name: Restore or verify Strong Name private key (Standard 2A)
         env:
           SNK_KEY: ${{ secrets.SNK_KEY }}
         run: |
           if [ -n "$SNK_KEY" ]; then
-            echo "$SNK_KEY" | tr -d '\n\r ' | base64 --decode > EricksonLopez.snk
+            printf '%s' "$SNK_KEY" | tr -d '\n\r ' | base64 --decode > EricksonLopez.snk
+          elif [ ! -f "EricksonLopez.snk" ]; then
+            echo "::error::Missing EricksonLopez.snk in repository root and SNK_KEY secret not provided."
+            exit 1
           fi
+          echo "PublicSign=false" >> "$GITHUB_ENV"
 
       - name: Restore
         run: dotnet restore EricksonLopez.Idempotency.slnx
 
-      - name: Build (Release)
-        run: dotnet build EricksonLopez.Idempotency.slnx --no-restore --configuration Release
+      - name: Build (Release with exact Version)
+        env:
+          PKG_VERSION: ${{ steps.version.outputs.VERSION }}
+        run: dotnet build EricksonLopez.Idempotency.slnx --no-restore --configuration Release "-p:VersionPrefix=$PKG_VERSION" -p:ContinuousIntegrationBuild=true
 
-      # ─── Full test suite before publish ──────────────────────────────────────
       - name: Run tests before publish
         run: |
           dotnet test EricksonLopez.Idempotency.slnx \
@@ -157,76 +156,109 @@ jobs:
           flags: publish-gate
           name: codecov-publish
 
-      # ─── Pack all packages ────────────────────────────────────────────────────
-      - name: Pack All Packages
+      - name: Pack All 13 Packages
+        env:
+          PKG_VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
-          VERSION="${{ steps.version.outputs.VERSION }}"
-          PACK_ARGS="--no-build --configuration Release --output ./nupkgs -p:VersionPrefix=$VERSION -p:TreatWarningsAsErrors=true"
-          dotnet pack src/EricksonLopez.Idempotency.Abstractions/EricksonLopez.Idempotency.Abstractions.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency/EricksonLopez.Idempotency.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.AspNetCore/EricksonLopez.Idempotency.AspNetCore.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.MariaDb/EricksonLopez.Idempotency.MariaDb.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.Mediator/EricksonLopez.Idempotency.Mediator.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.MySql/EricksonLopez.Idempotency.MySql.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.Oracle/EricksonLopez.Idempotency.Oracle.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.PostgreSql/EricksonLopez.Idempotency.PostgreSql.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.Redis/EricksonLopez.Idempotency.Redis.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.Result/EricksonLopez.Idempotency.Result.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.Sqlite/EricksonLopez.Idempotency.Sqlite.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.SqlServer/EricksonLopez.Idempotency.SqlServer.csproj $PACK_ARGS
-          dotnet pack src/EricksonLopez.Idempotency.Testing/EricksonLopez.Idempotency.Testing.csproj $PACK_ARGS
-          echo "Packed packages:"
+          dotnet pack EricksonLopez.Idempotency.slnx --no-build --configuration Release --output ./nupkgs "-p:VersionPrefix=$PKG_VERSION" -p:TreatWarningsAsErrors=true
           ls -la ./nupkgs/
 
-      # ─── Sigstore Provenance Attestation ─────────────────────────────────────
-      - name: Generate Sigstore Provenance Attestation
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v2.2.3
-        with:
-          subject-path: './nupkgs/*.nupkg'
+      - name: Shred temporary Strong Name key override from runner disk
+        if: always()
+        env:
+          SNK_KEY: ${{ secrets.SNK_KEY }}
+        run: |
+          if [ -n "$SNK_KEY" ]; then
+            shred -u -z EricksonLopez.snk 2>/dev/null || rm -f EricksonLopez.snk
+            git checkout -- EricksonLopez.snk
+          fi
 
-      # ─── NuGet.org publish via OIDC ──────────────────────────────────────────
+      - name: Upload packed NuGet artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-packages-${{ github.run_id }}
+          path: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  # ─── Job 4: Protected Environment SLSA Provenance & NuGet OIDC Publish ─────
+  publish:
+    name: Attest & Publish to NuGet.org
+    needs: [build-and-pack]
+    runs-on: ubuntu-latest
+    environment: nuget-release
+    permissions:
+      id-token: write
+      contents: write
+      attestations: write
+
+    steps:
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download packed NuGet artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-packages-${{ github.run_id }}
+          path: ./nupkgs
+
+      - name: Generate Sigstore SLSA v1.0 Provenance Attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
+
       - name: NuGet login (OIDC)
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: login
         with:
           user: ericksonlopezf
 
-      - name: Push to NuGet.org
+      - name: Push packages and symbols to NuGet.org
+        env:
+          NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: >
-          dotnet nuget push ./nupkgs/*.nupkg
-          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
+          dotnet nuget push "./nupkgs/*.nupkg"
+          --api-key "$NUGET_KEY"
           --source https://api.nuget.org/v3/index.json
           --skip-duplicate
 
-      # ─── GitHub Release ───────────────────────────────────────────────────────
-      - name: Create GitHub Release (tag-triggered only)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
-          tag_name: v${{ steps.version.outputs.VERSION }}
-          name: Release ${{ steps.version.outputs.VERSION }}
+          tag_name: v${{ needs.build-and-pack.outputs.version }}
+          name: Release ${{ needs.build-and-pack.outputs.version }}
           generate_release_notes: false
           body: |
             ## Ecosystem Packages in this release
 
             | Package | Version |
             |---------|---------|
-            | `EricksonLopez.Idempotency.Abstractions` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.AspNetCore` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.MariaDb` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.Mediator` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.MySql` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.Oracle` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.PostgreSql` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.Redis` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.Result` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.Sqlite` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.SqlServer` | `${{ steps.version.outputs.VERSION }}` |
-            | `EricksonLopez.Idempotency.Testing` | `${{ steps.version.outputs.VERSION }}` |
+            | `EricksonLopez.Idempotency.Abstractions` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.AspNetCore` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.MariaDb` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.Mediator` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.MySql` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.Oracle` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.PostgreSql` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.Redis` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.Result` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.Sqlite` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.SqlServer` | `${{ needs.build-and-pack.outputs.version }}` |
+            | `EricksonLopez.Idempotency.Testing` | `${{ needs.build-and-pack.outputs.version }}` |
 
             ---
 
             For detailed changes, see [CHANGELOG.md](https://github.com/ericksonlopezf/dotnet-idempotency/blob/${{ github.ref_name }}/CHANGELOG.md).
-          files: ./nupkgs/*.nupkg
+          files: |
+            ./nupkgs/*.nupkg
+            ./nupkgs/*.snupkg
           draft: false
+          prerelease: ${{ contains(needs.build-and-pack.outputs.version, '-') }}

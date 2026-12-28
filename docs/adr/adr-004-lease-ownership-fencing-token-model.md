@@ -1,7 +1,7 @@
 # ADR-004: Lease Ownership and Fencing Token Model
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ## Status
 Accepted

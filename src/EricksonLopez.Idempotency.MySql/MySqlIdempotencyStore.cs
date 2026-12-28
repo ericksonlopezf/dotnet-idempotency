@@ -2,30 +2,36 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Dapper;
 using MySqlConnector;
+using EricksonLopez.Idempotency.Exceptions;
 
 namespace EricksonLopez.Idempotency.MySql;
 
 /// <summary>
 /// Provides a MySQL persistence store implementation for <see cref="IIdempotencyStore"/> and
-/// <see cref="ITransactionalIdempotencyStore"/> using <see cref="MySqlDataSource"/>.
+/// <see cref="ITransactionalIdempotencyStore"/> using <see cref="MySqlDataSource"/> and pure ADO.NET.
 /// </summary>
 public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
 {
     private readonly MySqlDataSource _dataSource;
+    private readonly TimeSpan _commandTimeout;
 
     private const string InsertCommandSql = """
-        INSERT IGNORE INTO idempotency_records (
+        INSERT INTO idempotency_records (
             id, tenant_id, scope, idempotency_key, fingerprint, status,
             owner_token, concurrency_version, created_at_utc, lease_expires_at_utc, retention_expires_at_utc
         )
         VALUES (
             @Id, @TenantId, @Scope, @Key, @Fingerprint, 1,
-            @OwnerToken, 1, @Now, @LeaseExpiresAt, @RetentionExpiresAt
+            @OwnerToken, 1,
+            UTC_TIMESTAMP(6),
+            DATE_ADD(UTC_TIMESTAMP(6), INTERVAL @LeaseDurationMicroseconds MICROSECOND),
+            DATE_ADD(UTC_TIMESTAMP(6), INTERVAL @RetentionDurationSeconds SECOND)
         );
         """;
 
@@ -44,7 +50,8 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
                created_at_utc AS CreatedAtUtc,
                lease_expires_at_utc AS LeaseExpiresAtUtc,
                completed_at_utc AS CompletedAtUtc,
-               retention_expires_at_utc AS RetentionExpiresAtUtc
+               retention_expires_at_utc AS RetentionExpiresAtUtc,
+               UTC_TIMESTAMP(6) AS ServerUtcNow
         FROM idempotency_records
         WHERE tenant_id = @TenantId AND scope = @Scope AND idempotency_key = @Key;
         """;
@@ -55,14 +62,21 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
             concurrency_version = concurrency_version + 1,
             status = 1,
             fingerprint = @Fingerprint,
-            lease_expires_at_utc = @NewLeaseExpiresAt,
-            created_at_utc = @Now
+            response_status_code = NULL,
+            response_headers = NULL,
+            response_body = NULL,
+            completed_at_utc = NULL,
+            lease_expires_at_utc = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL @LeaseDurationMicroseconds MICROSECOND),
+            retention_expires_at_utc = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL @RetentionDurationSeconds SECOND),
+            created_at_utc = UTC_TIMESTAMP(6)
         WHERE tenant_id = @TenantId
           AND scope = @Scope
           AND idempotency_key = @Key
+          AND concurrency_version = @ExpectedVersion
           AND (
-              (status = 1 AND lease_expires_at_utc < @Now)
+              (status = 1 AND lease_expires_at_utc < UTC_TIMESTAMP(6))
               OR status = 3
+              OR (status = 2 AND retention_expires_at_utc < UTC_TIMESTAMP(6))
           );
         """;
 
@@ -72,41 +86,60 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
             response_status_code = @StatusCode,
             response_headers = @Headers,
             response_body = @ResponseBody,
-            completed_at_utc = @Now,
-            retention_expires_at_utc = @RetentionExpiresAt
+            completed_at_utc = UTC_TIMESTAMP(6),
+            retention_expires_at_utc = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL @RetentionDurationSeconds SECOND)
         WHERE tenant_id = @TenantId
           AND scope = @Scope
           AND idempotency_key = @Key
           AND owner_token = @OwnerToken
-          AND concurrency_version = @ConcurrencyVersion;
+          AND concurrency_version = @ConcurrencyVersion
+          AND status = 1;
         """;
 
     private const string MarkFailedSql = """
         UPDATE idempotency_records
         SET status = 3,
-            completed_at_utc = @Now
+            completed_at_utc = UTC_TIMESTAMP(6)
         WHERE tenant_id = @TenantId
           AND scope = @Scope
           AND idempotency_key = @Key
           AND owner_token = @OwnerToken
-          AND concurrency_version = @ConcurrencyVersion;
+          AND concurrency_version = @ConcurrencyVersion
+          AND status = 1;
         """;
+
+    internal const string StealLeaseSqlText = StealLeaseSql;
+    internal const string MarkFailedSqlText = MarkFailedSql;
 
     private const string CleanupBatchSql = """
         DELETE FROM idempotency_records
-        WHERE retention_expires_at_utc < @UtcNow
+        WHERE retention_expires_at_utc < UTC_TIMESTAMP(6)
+          AND (status <> 1 OR lease_expires_at_utc < UTC_TIMESTAMP(6))
         LIMIT @BatchSize;
         """;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MySqlIdempotencyStore"/> class with the specified MySQL data source.
+    /// Initializes a new instance of the <see cref="MySqlIdempotencyStore"/> class with the specified data source and optional command timeout.
     /// </summary>
-    /// <param name="dataSource">The configured MySQL data source.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="dataSource"/> is <see langword="null"/></exception>
-    public MySqlIdempotencyStore(MySqlDataSource dataSource)
+    /// <param name="dataSource">The MySQL data source.</param>
+    /// <param name="commandTimeout">The optional command timeout. Defaults to 10 seconds.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="dataSource"/> is <see langword="null"/>.</exception>
+    public MySqlIdempotencyStore(MySqlDataSource dataSource, TimeSpan? commandTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
         _dataSource = dataSource;
+        _commandTimeout = commandTimeout ?? TimeSpan.FromSeconds(10);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MySqlIdempotencyStore"/> class from configured options.
+    /// </summary>
+    /// <param name="dataSource">The MySQL data source.</param>
+    /// <param name="options">The idempotency options.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="dataSource"/> is <see langword="null"/>.</exception>
+    public MySqlIdempotencyStore(MySqlDataSource dataSource, IdempotencyOptions? options)
+        : this(dataSource, options?.CommandTimeout)
+    {
     }
 
     /// <inheritdoc />
@@ -119,10 +152,27 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         TimeSpan retentionDuration,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await TransactionScopeHelper.OpenAutonomousConnectionAsync(
+            ct => _dataSource.OpenConnectionAsync(ct), cancellationToken).ConfigureAwait(false);
         return await TryAcquireCoreAsync(
-            connection, null, tenantId, scope, key, fingerprint, leaseDuration, retentionDuration, cancellationToken).ConfigureAwait(false);
+            connection, null, tenantId, scope, key, fingerprint, leaseDuration, retentionDuration,
+            Math.Max(1, (int)Math.Ceiling(_commandTimeout.TotalSeconds)), cancellationToken).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public Task<IdempotencyClaimResult> TryAcquireAsync(
+        Guid tenantId,
+        string scope,
+        IdempotencyKey key,
+        string fingerprint,
+        TimeSpan leaseDuration,
+        TimeSpan retentionDuration,
+        IDbConnection connection,
+        IDbTransaction? transaction,
+        CancellationToken cancellationToken = default) =>
+        TryAcquireCoreAsync(
+            connection, transaction, tenantId, scope, key, fingerprint, leaseDuration, retentionDuration,
+            Math.Max(1, (int)Math.Ceiling(_commandTimeout.TotalSeconds)), cancellationToken);
 
     internal static async Task<IdempotencyClaimResult> TryAcquireCoreAsync(
         IDbConnection connection,
@@ -133,96 +183,170 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         string fingerprint,
         TimeSpan leaseDuration,
         TimeSpan retentionDuration,
+        CancellationToken cancellationToken = default) =>
+        await TryAcquireCoreAsync(
+            connection, transaction, tenantId, scope, key, fingerprint, leaseDuration, retentionDuration,
+            10, cancellationToken).ConfigureAwait(false);
+
+    internal static async Task<IdempotencyClaimResult> TryAcquireCoreAsync(
+        IDbConnection connection,
+        IDbTransaction? transaction,
+        Guid tenantId,
+        string scope,
+        IdempotencyKey key,
+        string fingerprint,
+        TimeSpan leaseDuration,
+        TimeSpan retentionDuration,
+        int commandTimeoutSeconds,
         CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        var leaseExpiresAt = now.Add(leaseDuration);
-        var retentionExpiresAt = now.Add(retentionDuration);
         var ownerToken = Guid.NewGuid();
         var recordId = Guid.NewGuid();
 
-        var insertParams = new
+        // 1. Try INSERT
+        try
         {
-            Id = recordId.ToString(),
-            TenantId = tenantId.ToString(),
-            Scope = scope,
-            Key = key.Value,
-            Fingerprint = fingerprint,
-            OwnerToken = ownerToken.ToString(),
-            Now = now.UtcDateTime,
-            LeaseExpiresAt = leaseExpiresAt.UtcDateTime,
-            RetentionExpiresAt = retentionExpiresAt.UtcDateTime
-        };
+            await using var insertCmd = CreateCommand(connection, transaction, InsertCommandSql, commandTimeoutSeconds);
+            AddParameter(insertCmd, "@Id", DbType.String, recordId.ToString());
+            AddParameter(insertCmd, "@TenantId", DbType.String, tenantId.ToString());
+            AddParameter(insertCmd, "@Scope", DbType.String, scope);
+            AddParameter(insertCmd, "@Key", DbType.String, key.Value);
+            AddParameter(insertCmd, "@Fingerprint", DbType.String, fingerprint);
+            AddParameter(insertCmd, "@OwnerToken", DbType.String, ownerToken.ToString());
+            AddParameter(insertCmd, "@LeaseDurationMicroseconds", DbType.Int64, Math.Max(1000L, (long)(leaseDuration.TotalMilliseconds * 1000)));
+            AddParameter(insertCmd, "@RetentionDurationSeconds", DbType.Int64, Math.Max(1L, (long)Math.Ceiling(retentionDuration.TotalSeconds)));
 
-        var rowsInserted = await connection.ExecuteAsync(
-            new CommandDefinition(InsertCommandSql, insertParams, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-
-        if (rowsInserted > 0)
+            var rowsInserted = await insertCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            if (rowsInserted > 0)
+            {
+                return new IdempotencyClaimResult(ClaimResultStatus.AcquiredNew, ownerToken, 1, null, null);
+            }
+        }
+        catch (DbException ex) when (IsDeadlock(ex))
         {
-            return new IdempotencyClaimResult(ClaimResultStatus.AcquiredNew, ownerToken, 1, null, null);
+            throw new IdempotencyTransientException("Deadlock encountered during acquire in MySQL.", ex);
+        }
+        catch (DbException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            // Duplicate key (1062): fall through to SELECT existing
         }
 
-        var existingParams = new { TenantId = tenantId.ToString(), Scope = scope, Key = key.Value };
-        var existing = await connection.QuerySingleOrDefaultAsync<MySqlRecordDto>(
-            new CommandDefinition(SelectExistingSql, existingParams, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        // 2. SELECT existing record
+        string existingFingerprint;
+        byte existingStatus;
+        int existingConcurrencyVersion;
+        int? existingResponseStatusCode = null;
+        string? existingResponseHeaders = null;
+        byte[]? existingResponseBody = null;
+        DateTimeOffset existingLeaseExpiresAtUtc;
+        DateTimeOffset existingRetentionExpiresAtUtc;
+        DateTimeOffset effectiveNow = now;
 
-        if (existing is null)
+        try
         {
-            return new IdempotencyClaimResult(ClaimResultStatus.InFlightConflict, null, null, null, null);
+            await using var selectCmd = CreateCommand(connection, transaction, SelectExistingSql, commandTimeoutSeconds);
+            AddParameter(selectCmd, "@TenantId", DbType.String, tenantId.ToString());
+            AddParameter(selectCmd, "@Scope", DbType.String, scope);
+            AddParameter(selectCmd, "@Key", DbType.String, key.Value);
+
+            await using var reader = await selectCmd.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken).ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return new IdempotencyClaimResult(ClaimResultStatus.InFlightConflict, null, null, null, null);
+            }
+
+            existingFingerprint = reader.GetString(reader.GetOrdinal("Fingerprint"));
+            existingStatus = Convert.ToByte(reader.GetValue(reader.GetOrdinal("Status")), CultureInfo.InvariantCulture);
+            existingConcurrencyVersion = Convert.ToInt32(reader.GetValue(reader.GetOrdinal("ConcurrencyVersion")), CultureInfo.InvariantCulture);
+
+            var statusOrd = reader.GetOrdinal("ResponseStatusCode");
+            if (!reader.IsDBNull(statusOrd)) existingResponseStatusCode = Convert.ToInt32(reader.GetValue(statusOrd), CultureInfo.InvariantCulture);
+
+            var headersOrd = reader.GetOrdinal("ResponseHeaders");
+            if (!reader.IsDBNull(headersOrd)) existingResponseHeaders = Convert.ToString(reader.GetValue(headersOrd), CultureInfo.InvariantCulture);
+
+            var bodyOrd = reader.GetOrdinal("ResponseBody");
+            if (!reader.IsDBNull(bodyOrd)) existingResponseBody = reader.GetValue(bodyOrd) as byte[];
+
+            var leaseOrd = reader.GetOrdinal("LeaseExpiresAtUtc");
+            existingLeaseExpiresAtUtc = ReadDateTimeOffset(reader.GetValue(leaseOrd));
+
+            var retOrd = TryGetOrdinal(reader, "RetentionExpiresAtUtc");
+            existingRetentionExpiresAtUtc = retOrd >= 0 && !reader.IsDBNull(retOrd)
+                ? ReadDateTimeOffset(reader.GetValue(retOrd))
+                : effectiveNow.AddDays(1);
+
+            var serverNowOrd = TryGetOrdinal(reader, "ServerUtcNow");
+            if (serverNowOrd >= 0 && !reader.IsDBNull(serverNowOrd))
+            {
+                effectiveNow = ReadDateTimeOffset(reader.GetValue(serverNowOrd));
+            }
+        }
+        catch (DbException ex) when (IsDeadlock(ex))
+        {
+            throw new IdempotencyTransientException("Deadlock encountered during acquire in MySQL.", ex);
         }
 
-        if (!string.Equals(existing.Fingerprint, fingerprint, StringComparison.Ordinal))
+        // 3. State Machine Evaluation (Fixed Order for FINDING-SEC-007 & retention expiry)
+        if (existingStatus == (byte)IdempotencyStatus.Completed && existingRetentionExpiresAtUtc >= effectiveNow)
         {
-            return new IdempotencyClaimResult(ClaimResultStatus.FingerprintMismatch, null, null, null, existing.Fingerprint);
-        }
+            if (!string.Equals(existingFingerprint, fingerprint, StringComparison.Ordinal))
+            {
+                return new IdempotencyClaimResult(ClaimResultStatus.FingerprintMismatch, null, null, null, existingFingerprint);
+            }
 
-        if (existing.Status == (byte)IdempotencyStatus.Completed)
-        {
-            var headers = string.IsNullOrWhiteSpace(existing.ResponseHeaders)
+            var headers = string.IsNullOrWhiteSpace(existingResponseHeaders)
                 ? new Dictionary<string, string[]>()
-                : JsonSerializer.Deserialize(existing.ResponseHeaders, IdempotencyJsonContext.Default.DictionaryStringStringArray)
+                : JsonSerializer.Deserialize(existingResponseHeaders, IdempotencyJsonContext.Default.DictionaryStringStringArray)
                   ?? new Dictionary<string, string[]>();
 
             var cachedResponse = new CachedIdempotencyResponse(
-                existing.ResponseStatusCode ?? 200,
+                existingResponseStatusCode ?? 200,
                 headers,
-                existing.ResponseBody ?? ReadOnlyMemory<byte>.Empty);
+                existingResponseBody ?? ReadOnlyMemory<byte>.Empty);
 
-            return new IdempotencyClaimResult(ClaimResultStatus.CompletedReplay, null, null, cachedResponse, existing.Fingerprint);
+            return new IdempotencyClaimResult(ClaimResultStatus.CompletedReplay, null, null, cachedResponse, existingFingerprint);
         }
 
-        if (existing.Status == (byte)IdempotencyStatus.Processing && existing.LeaseExpiresAtUtc >= now.UtcDateTime)
+        if (existingStatus == (byte)IdempotencyStatus.Processing && existingLeaseExpiresAtUtc >= effectiveNow)
         {
-            return new IdempotencyClaimResult(ClaimResultStatus.InFlightConflict, null, null, null, existing.Fingerprint);
+            if (!string.Equals(existingFingerprint, fingerprint, StringComparison.Ordinal))
+            {
+                return new IdempotencyClaimResult(ClaimResultStatus.FingerprintMismatch, null, null, null, existingFingerprint);
+            }
+
+            return new IdempotencyClaimResult(ClaimResultStatus.InFlightConflict, null, null, null, existingFingerprint);
         }
 
-        var stealParams = new
+        // 4. Steal expired / failed / retention-expired lease with optimistic version fence
+        try
         {
-            TenantId = tenantId.ToString(),
-            Scope = scope,
-            Key = key.Value,
-            NewOwnerToken = ownerToken.ToString(),
-            Fingerprint = fingerprint,
-            NewLeaseExpiresAt = leaseExpiresAt.UtcDateTime,
-            Now = now.UtcDateTime
-        };
+            await using var stealCmd = CreateCommand(connection, transaction, StealLeaseSql, commandTimeoutSeconds);
+            AddParameter(stealCmd, "@TenantId", DbType.String, tenantId.ToString());
+            AddParameter(stealCmd, "@Scope", DbType.String, scope);
+            AddParameter(stealCmd, "@Key", DbType.String, key.Value);
+            AddParameter(stealCmd, "@ExpectedVersion", DbType.Int32, existingConcurrencyVersion);
+            AddParameter(stealCmd, "@NewOwnerToken", DbType.String, ownerToken.ToString());
+            AddParameter(stealCmd, "@Fingerprint", DbType.String, fingerprint);
+            AddParameter(stealCmd, "@LeaseDurationMicroseconds", DbType.Int64, Math.Max(1000L, (long)(leaseDuration.TotalMilliseconds * 1000)));
+            AddParameter(stealCmd, "@RetentionDurationSeconds", DbType.Int64, Math.Max(1L, (long)Math.Ceiling(retentionDuration.TotalSeconds)));
 
-        var updatedRows = await connection.ExecuteAsync(
-            new CommandDefinition(StealLeaseSql, stealParams, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-
-        if (updatedRows > 0)
+            var updatedRows = await stealCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            if (updatedRows > 0)
+            {
+                return new IdempotencyClaimResult(ClaimResultStatus.AcquiredStale, ownerToken, existingConcurrencyVersion + 1, null, null);
+            }
+        }
+        catch (DbException ex) when (IsDeadlock(ex))
         {
-            return new IdempotencyClaimResult(ClaimResultStatus.AcquiredStale, ownerToken, existing.ConcurrencyVersion + 1, null, null);
+            throw new IdempotencyTransientException("Deadlock encountered during lease steal in MySQL.", ex);
         }
 
-        return new IdempotencyClaimResult(ClaimResultStatus.InFlightConflict, null, null, null, existing.Fingerprint);
+        return new IdempotencyClaimResult(ClaimResultStatus.InFlightConflict, null, null, null, existingFingerprint);
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Uses a new database connection obtained from the configured <see cref="MySqlDataSource"/>.
-    /// To participate in an existing transaction, use the <see cref="ITransactionalIdempotencyStore"/> overload.
-    /// </remarks>
     public async Task<bool> MarkCompletedAsync(
         Guid tenantId,
         string scope,
@@ -235,16 +359,14 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         TimeSpan retentionDuration,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await TransactionScopeHelper.OpenAutonomousConnectionAsync(
+            ct => _dataSource.OpenConnectionAsync(ct), cancellationToken).ConfigureAwait(false);
         return await MarkCompletedCoreAsync(
-            connection, null, tenantId, scope, key, ownerToken, concurrencyVersion, statusCode, headers, responseBody, retentionDuration, cancellationToken).ConfigureAwait(false);
+            connection, null, tenantId, scope, key, ownerToken, concurrencyVersion,
+            statusCode, headers, responseBody, retentionDuration, Math.Max(1, (int)Math.Ceiling(_commandTimeout.TotalSeconds)), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Participates in the provided <paramref name="transaction"/>. The caller is responsible for
-    /// committing or rolling back the transaction.
-    /// </remarks>
     public Task<bool> MarkCompletedAsync(
         Guid tenantId,
         string scope,
@@ -260,7 +382,7 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         CancellationToken cancellationToken = default) =>
         MarkCompletedCoreAsync(
             connection, transaction, tenantId, scope, key, ownerToken, concurrencyVersion,
-            statusCode, headers, responseBody, retentionDuration, cancellationToken);
+            statusCode, headers, responseBody, retentionDuration, Math.Max(1, (int)Math.Ceiling(_commandTimeout.TotalSeconds)), cancellationToken);
 
     internal static async Task<bool> MarkCompletedCoreAsync(
         IDbConnection connection,
@@ -274,36 +396,52 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         IReadOnlyDictionary<string, string[]> headers,
         ReadOnlyMemory<byte> responseBody,
         TimeSpan retentionDuration,
+        CancellationToken cancellationToken = default) =>
+        await MarkCompletedCoreAsync(
+            connection, transaction, tenantId, scope, key, ownerToken, concurrencyVersion,
+            statusCode, headers, responseBody, retentionDuration, 10, cancellationToken).ConfigureAwait(false);
+
+    internal static async Task<bool> MarkCompletedCoreAsync(
+        IDbConnection connection,
+        IDbTransaction? transaction,
+        Guid tenantId,
+        string scope,
+        IdempotencyKey key,
+        Guid ownerToken,
+        int concurrencyVersion,
+        int statusCode,
+        IReadOnlyDictionary<string, string[]> headers,
+        ReadOnlyMemory<byte> responseBody,
+        TimeSpan retentionDuration,
+        int commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
-        var now = DateTimeOffset.UtcNow;
         var headersJson = JsonSerializer.Serialize(headers, IdempotencyJsonContext.Default.IReadOnlyDictionaryStringStringArray);
+        var bodyBytes = responseBody.IsEmpty ? DBNull.Value : (object)responseBody.ToArray();
 
-        var parameters = new
+        try
         {
-            TenantId = tenantId.ToString(),
-            Scope = scope,
-            Key = key.Value,
-            OwnerToken = ownerToken.ToString(),
-            ConcurrencyVersion = concurrencyVersion,
-            StatusCode = statusCode,
-            Headers = headersJson,
-            ResponseBody = responseBody.ToArray(),
-            Now = now.UtcDateTime,
-            RetentionExpiresAt = now.Add(retentionDuration).UtcDateTime
-        };
+            await using var cmd = CreateCommand(connection, transaction, MarkCompletedSql, commandTimeoutSeconds);
+            AddParameter(cmd, "@TenantId", DbType.String, tenantId.ToString());
+            AddParameter(cmd, "@Scope", DbType.String, scope);
+            AddParameter(cmd, "@Key", DbType.String, key.Value);
+            AddParameter(cmd, "@OwnerToken", DbType.String, ownerToken.ToString());
+            AddParameter(cmd, "@ConcurrencyVersion", DbType.Int32, concurrencyVersion);
+            AddParameter(cmd, "@StatusCode", DbType.Int32, statusCode);
+            AddParameter(cmd, "@Headers", DbType.String, headersJson);
+            AddParameter(cmd, "@ResponseBody", DbType.Binary, bodyBytes);
+            AddParameter(cmd, "@RetentionDurationSeconds", DbType.Int64, Math.Max(1L, (long)Math.Ceiling(retentionDuration.TotalSeconds)));
 
-        var affected = await connection.ExecuteAsync(
-            new CommandDefinition(MarkCompletedSql, parameters, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-
-        return affected > 0;
+            var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            return affected > 0;
+        }
+        catch (DbException ex) when (IsDeadlock(ex))
+        {
+            throw new IdempotencyTransientException("Deadlock encountered during MarkCompleted in MySQL.", ex);
+        }
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Uses a new database connection obtained from the configured <see cref="MySqlDataSource"/>.
-    /// To participate in an existing transaction, use the <see cref="ITransactionalIdempotencyStore"/> overload.
-    /// </remarks>
     public async Task<bool> MarkFailedAsync(
         Guid tenantId,
         string scope,
@@ -312,16 +450,13 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         int concurrencyVersion,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await TransactionScopeHelper.OpenAutonomousConnectionAsync(
+            ct => _dataSource.OpenConnectionAsync(ct), cancellationToken).ConfigureAwait(false);
         return await MarkFailedCoreAsync(
-            connection, null, tenantId, scope, key, ownerToken, concurrencyVersion, cancellationToken).ConfigureAwait(false);
+            connection, null, tenantId, scope, key, ownerToken, concurrencyVersion, Math.Max(1, (int)Math.Ceiling(_commandTimeout.TotalSeconds)), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Participates in the provided <paramref name="transaction"/>. The caller is responsible for
-    /// committing or rolling back the transaction.
-    /// </remarks>
     public Task<bool> MarkFailedAsync(
         Guid tenantId,
         string scope,
@@ -331,7 +466,7 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         IDbConnection connection,
         IDbTransaction? transaction,
         CancellationToken cancellationToken = default) =>
-        MarkFailedCoreAsync(connection, transaction, tenantId, scope, key, ownerToken, concurrencyVersion, cancellationToken);
+        MarkFailedCoreAsync(connection, transaction, tenantId, scope, key, ownerToken, concurrencyVersion, Math.Max(1, (int)Math.Ceiling(_commandTimeout.TotalSeconds)), cancellationToken);
 
     internal static async Task<bool> MarkFailedCoreAsync(
         IDbConnection connection,
@@ -341,24 +476,36 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         IdempotencyKey key,
         Guid ownerToken,
         int concurrencyVersion,
+        CancellationToken cancellationToken = default) =>
+        await MarkFailedCoreAsync(connection, transaction, tenantId, scope, key, ownerToken, concurrencyVersion, 10, cancellationToken).ConfigureAwait(false);
+
+    internal static async Task<bool> MarkFailedCoreAsync(
+        IDbConnection connection,
+        IDbTransaction? transaction,
+        Guid tenantId,
+        string scope,
+        IdempotencyKey key,
+        Guid ownerToken,
+        int concurrencyVersion,
+        int commandTimeoutSeconds,
         CancellationToken cancellationToken)
     {
-        var now = DateTimeOffset.UtcNow;
-
-        var parameters = new
+        try
         {
-            TenantId = tenantId.ToString(),
-            Scope = scope,
-            Key = key.Value,
-            OwnerToken = ownerToken.ToString(),
-            ConcurrencyVersion = concurrencyVersion,
-            Now = now.UtcDateTime
-        };
+            await using var cmd = CreateCommand(connection, transaction, MarkFailedSql, commandTimeoutSeconds);
+            AddParameter(cmd, "@TenantId", DbType.String, tenantId.ToString());
+            AddParameter(cmd, "@Scope", DbType.String, scope);
+            AddParameter(cmd, "@Key", DbType.String, key.Value);
+            AddParameter(cmd, "@OwnerToken", DbType.String, ownerToken.ToString());
+            AddParameter(cmd, "@ConcurrencyVersion", DbType.Int32, concurrencyVersion);
 
-        var affected = await connection.ExecuteAsync(
-            new CommandDefinition(MarkFailedSql, parameters, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-
-        return affected > 0;
+            var affected = await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            return affected > 0;
+        }
+        catch (DbException ex) when (IsDeadlock(ex))
+        {
+            throw new IdempotencyTransientException("Deadlock encountered during MarkFailed in MySQL.", ex);
+        }
     }
 
     /// <inheritdoc />
@@ -367,8 +514,9 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         int batchSize,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await CleanupExpiredRecordsCoreAsync(connection, null, utcNow, batchSize, cancellationToken).ConfigureAwait(false);
+        await using var connection = await TransactionScopeHelper.OpenAutonomousConnectionAsync(
+            ct => _dataSource.OpenConnectionAsync(ct), cancellationToken).ConfigureAwait(false);
+        return await CleanupExpiredRecordsCoreAsync(connection, null, utcNow, batchSize, Math.Max(1, (int)Math.Ceiling(_commandTimeout.TotalSeconds)), cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<int> CleanupExpiredRecordsCoreAsync(
@@ -376,12 +524,107 @@ public sealed class MySqlIdempotencyStore : ITransactionalIdempotencyStore
         IDbTransaction? transaction,
         DateTimeOffset utcNow,
         int batchSize,
+        CancellationToken cancellationToken = default) =>
+        await CleanupExpiredRecordsCoreAsync(connection, transaction, utcNow, batchSize, 10, cancellationToken).ConfigureAwait(false);
+
+    internal static async Task<int> CleanupExpiredRecordsCoreAsync(
+        IDbConnection connection,
+        IDbTransaction? transaction,
+        DateTimeOffset utcNow,
+        int batchSize,
+        int commandTimeoutSeconds,
         CancellationToken cancellationToken = default)
     {
-        var parameters = new { UtcNow = utcNow.UtcDateTime, BatchSize = batchSize };
-        return await connection.ExecuteAsync(
-            new CommandDefinition(CleanupBatchSql, parameters, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        _ = utcNow;
+        try
+        {
+            await using var cmd = CreateCommand(connection, transaction, CleanupBatchSql, commandTimeoutSeconds);
+            AddParameter(cmd, "@BatchSize", DbType.Int32, batchSize);
+
+            return await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException ex) when (IsDeadlock(ex))
+        {
+            throw new IdempotencyTransientException("Deadlock encountered during cleanup in MySQL.", ex);
+        }
     }
+
+    internal static bool IsDeadlock(DbException ex)
+    {
+        if (ex is MySqlException myEx && (myEx.Number is 1213 or 1205)) return true;
+        if (ex.ErrorCode is 1213 or 1205 ||
+            ex.Message.Contains("1213", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("deadlock", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static bool IsUniqueConstraintViolation(DbException ex)
+    {
+        if (ex is MySqlException myEx)
+        {
+            return myEx.Number == 1062;
+        }
+
+        return ex.Message.Contains("Duplicate entry", StringComparison.OrdinalIgnoreCase) ||
+               ex.Message.Contains("1062", StringComparison.Ordinal);
+    }
+
+    private static int TryGetOrdinal(DbDataReader reader, string columnName)
+    {
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            if (string.Equals(reader.GetName(i), columnName, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static DbCommand CreateCommand(IDbConnection connection, IDbTransaction? transaction, string sql, int timeoutSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (connection.State != ConnectionState.Open)
+        {
+            throw new InvalidOperationException("The provided database connection must be in the Open state.");
+        }
+
+        if (transaction is not null)
+        {
+            if (transaction is not DbTransaction)
+            {
+                throw new InvalidOperationException("The provided transaction must be a valid ADO.NET DbTransaction.");
+            }
+            if (transaction is MySqlTransaction { Connection: null } ||
+                (transaction.Connection is not null && !ReferenceEquals(transaction.Connection, connection)))
+            {
+                throw new InvalidOperationException("The provided transaction is either disposed/completed or does not belong to the provided connection.");
+            }
+        }
+
+        var cmd = (DbCommand)connection.CreateCommand();
+        cmd.Transaction = (DbTransaction?)transaction;
+        cmd.CommandText = sql;
+        cmd.CommandTimeout = timeoutSeconds;
+        return cmd;
+    }
+
+    private static void AddParameter(DbCommand cmd, string name, DbType type, object? value)
+    {
+        var param = cmd.CreateParameter();
+        param.ParameterName = name;
+        param.DbType = type;
+        param.Value = value ?? DBNull.Value;
+        cmd.Parameters.Add(param);
+    }
+
+    private static DateTimeOffset ReadDateTimeOffset(object val) => val switch
+    {
+        DateTimeOffset dto => dto,
+        DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)),
+        string s => DateTimeOffset.Parse(s, CultureInfo.InvariantCulture),
+        _ => DateTimeOffset.MinValue
+    };
 
     internal sealed class MySqlRecordDto
     {

@@ -1,21 +1,21 @@
 # Integration with EricksonLopez.Mediator
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
-## 1. Struct-Based Pipeline Behavior
+## 1. Scoped Pipeline Behavior with Struct Continuation
 
-`EricksonLopez.Idempotency.Mediator` integrates seamlessly with `EricksonLopez.Mediator` via a strongly-typed, struct-based pipeline behavior:
+`EricksonLopez.Idempotency.Mediator` integrates with `EricksonLopez.Mediator` via a Scoped `sealed class` pipeline behavior (`TryAddScoped`) utilizing zero-allocation `where TNext : struct, INext<TResponse>` Mediator continuations:
 
 ```csharp
 public sealed class IdempotencyPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-    where TRequest : IIdempotentRequest
+    where TRequest : notnull
 ```
 
-> **Note:** The behavior serializes `TRequest` via `IIdempotencySerializer` to compute the fingerprint on each invocation.
-> This introduces a heap allocation proportional to the size of the request payload. The behavior is *struct-based* (integrated into the zero-allocation mediator pipeline), but fingerprint computation itself is not zero-allocation.
+> **Note:** The behavior serializes `TRequest` via `IIdempotencySerializer` to compute the fingerprint on each invocation when `request is IIdempotentRequest` with a non-empty `IdempotencyKey`.
+> This introduces a heap allocation proportional to the size of the request payload, while the Mediator continuation itself uses the value-type `where TNext : struct, INext<TResponse>` constraint (`IdempotencyPipelineBehavior` is a Scoped `sealed class`).
 
 Commands that require idempotency implement the `IIdempotentRequest` interface:
 
@@ -55,31 +55,31 @@ public sealed record CreatePaymentCommand(
 sequenceDiagram
     autonumber
     actor Caller
-    participant Mediator as IMediator
-    participant Behavior as IdempotencyPipelineBehavior
-    participant Store as IIdempotencyStore
-    participant Handler as PaymentCommandHandler
+    participant Mediator as "IMediator"
+    participant Behavior as "IdempotencyPipelineBehavior"
+    participant Store as "IIdempotencyStore"
+    participant Handler as "PaymentCommandHandler"
 
-    Caller->>Mediator: Send(CreatePaymentCommand)
-    Mediator->>Behavior: HandleAsync(command, next)
-    Behavior->>Store: TryAcquireAsync(TenantId, "CreatePayment", Key, Fingerprint)
+    Caller->>Mediator: "Send(CreatePaymentCommand)"
+    Mediator->>Behavior: "Handle(command, next)"
+    Behavior->>Store: "TryAcquireAsync(TenantId, Scope, Key, Fingerprint)"
 
-    alt Cached / Previously Succeeded
-        Store-->>Behavior: ClaimStatus = CompletedReplay (CachedResponse)
-        Behavior-->>Caller: Deserialized PaymentResponse (Cached)
-    else In-Flight Conflict
-        Store-->>Behavior: ClaimStatus = InFlightConflict
-        Behavior-->>Caller: throws IdempotencyConflictException
-    else Fingerprint Mismatch
-        Store-->>Behavior: ClaimStatus = FingerprintMismatch
-        Behavior-->>Caller: throws IdempotencyFingerprintMismatchException
-    else Key Claim Acquired
-        Store-->>Behavior: ClaimStatus = AcquiredNew
-        Behavior->>Handler: next()
-        Handler->>Handler: Execute Payment Domain Logic & Commit DB
-        Handler-->>Behavior: PaymentResponse
-        Behavior->>Store: MarkCompletedAsync(OwnerToken, Version, StatusCode, Headers, SerializedBody)
-        Behavior-->>Caller: PaymentResponse
+    alt "Cached / Previously Succeeded"
+        Store-->>Behavior: "ClaimStatus = CompletedReplay (CachedResponse)"
+        Behavior-->>Caller: "Deserialized PaymentResponse (Cached)"
+    else "In-Flight Conflict"
+        Store-->>Behavior: "ClaimStatus = InFlightConflict"
+        Behavior-->>Caller: "throws IdempotencyConflictException"
+    else "Fingerprint Mismatch"
+        Store-->>Behavior: "ClaimStatus = FingerprintMismatch"
+        Behavior-->>Caller: "throws IdempotencyFingerprintMismatchException"
+    else "Key Claim Acquired"
+        Store-->>Behavior: "ClaimStatus = AcquiredNew"
+        Behavior->>Handler: "next.InvokeAsync()"
+        Handler->>Handler: "Execute Payment Domain Logic and Commit DB"
+        Handler-->>Behavior: "PaymentResponse"
+        Behavior->>Store: "MarkCompletedAsync(OwnerToken, Version, StatusCode, Headers, SerializedBody)"
+        Behavior-->>Caller: "PaymentResponse"
     end
 ```
 
@@ -88,9 +88,9 @@ sequenceDiagram
 ## 4. Service Registration
 
 ```csharp
-services.AddEricksonLopezMediator(cfg =>
+services.AddMediator(cfg =>
 {
     cfg.RegisterServicesFromAssembly(typeof(CreatePaymentCommand).Assembly);
-    cfg.AddOpenBehavior(typeof(IdempotencyPipelineBehavior<,>));
 });
+services.AddMediatorIdempotency();
 ```

@@ -31,8 +31,7 @@ public static class PostgreSqlScripts
         );
 
         CREATE INDEX IF NOT EXISTS ix_idempotency_records_retention 
-        ON idempotency_records (retention_expires_at_utc) 
-        WHERE status = 2;
+        ON idempotency_records (retention_expires_at_utc, status);
 
         CREATE INDEX IF NOT EXISTS ix_idempotency_records_stale_processing
         ON idempotency_records (lease_expires_at_utc)

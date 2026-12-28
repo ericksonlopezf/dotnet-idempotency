@@ -42,7 +42,7 @@ async function postCommitStatus(owner, repo, sha, token, statusData) {
     state: statusData.state,
     target_url: statusData.target_url || '',
     description: statusData.description.substring(0, 140),
-    context: 'quality-gate/stryker-mutation'
+    context: 'mutation-testing/stryker'
   });
 
   const options = {
@@ -94,7 +94,22 @@ async function main() {
   let totalKilled = 0;
   let totalMutants = 0;
   let minScore = 100;
-  let allPassed = summaryFiles.length > 0;
+  const EXPECTED_PACKAGES = [
+    'EricksonLopez.Idempotency.Abstractions',
+    'EricksonLopez.Idempotency',
+    'EricksonLopez.Idempotency.AspNetCore',
+    'EricksonLopez.Idempotency.Mediator',
+    'EricksonLopez.Idempotency.Result',
+    'EricksonLopez.Idempotency.Testing',
+    'EricksonLopez.Idempotency.PostgreSql',
+    'EricksonLopez.Idempotency.SqlServer',
+    'EricksonLopez.Idempotency.MySql',
+    'EricksonLopez.Idempotency.MariaDb',
+    'EricksonLopez.Idempotency.Oracle',
+    'EricksonLopez.Idempotency.Sqlite',
+    'EricksonLopez.Idempotency.Redis'
+  ];
+  let allPassed = summaryFiles.length >= EXPECTED_PACKAGES.length;
   let sha = process.env.GITHUB_SHA || 'unknown';
   let repo = process.env.GITHUB_REPOSITORY || '';
   let runId = process.env.GITHUB_RUN_ID || '';
@@ -127,6 +142,12 @@ async function main() {
       }
     } catch (err) {
       console.warn(`Error reading summary file ${file}: ${err.message}`);
+    }
+  }
+
+  for (const expectedPkg of EXPECTED_PACKAGES) {
+    if (!packageResults[expectedPkg] || !packageResults[expectedPkg].passed_break) {
+      allPassed = false;
     }
   }
 

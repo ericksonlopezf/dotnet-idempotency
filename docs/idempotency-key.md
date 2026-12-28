@@ -1,7 +1,7 @@
 # Idempotency Key Design & Invariants
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -42,7 +42,7 @@ public readonly record struct IdempotencyKey : IEquatable<IdempotencyKey>, IComp
    - Ordinal string comparison prevents culture-dependent collation discrepancies.
 3. **Leading/Trailing Whitespace Sanitization**:
    - Leading and trailing whitespace is automatically trimmed upon instantiation to sanitize HTTP header transport variances.
-   - Keys consisting entirely of whitespace are strictly rejected with `IdempotencyKeyEmptyException`.
+   - Keys that are `null`, empty, whitespace-only, or contain ASCII/Unicode control characters are strictly rejected with `ArgumentException` (`ArgumentOutOfRangeException` when trimmed length exceeds 128 UTF-16 chars).
 4. **Encoding Safety**:
    - UTF-8 and ASCII safe.
 

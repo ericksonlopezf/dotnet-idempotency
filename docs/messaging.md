@@ -1,7 +1,7 @@
 # Asynchronous Messaging & At-Least-Once Delivery
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -66,19 +66,21 @@ public sealed class ShippingNotificationConsumer
             null,
             envelope.RawPayloadBytes);
 
-        var result = await _engine.ExecuteAsync(
+        var pipelineResult = await _engine.ExecutePipelineAsync(
             tenantId: envelope.TenantId,
             scope: "ShippingConsumer",
             key: key,
             fingerprint: fingerprint,
-            operation: async ct =>
+            leaseDuration: TimeSpan.FromSeconds(30),
+            retentionDuration: TimeSpan.FromDays(7),
+            executionDelegate: async _ =>
             {
-                await _shippingGateway.NotifyCourierAsync(envelope.Message.TrackingNumber, ct);
-                return true;
+                await _shippingGateway.NotifyCourierAsync(envelope.Message.TrackingNumber, cancellationToken);
+                return new ExecutionResponse(200);
             },
             cancellationToken: cancellationToken);
 
-        if (result.IsReplay)
+        if (pipelineResult.IsReplay)
         {
             // Message was previously processed; acknowledge safely to broker
             return;
@@ -95,17 +97,18 @@ public interface IShippingGateway { Task NotifyCourierAsync(string trackingNumbe
 
 ## 4. Atomic Transactional Consumer Pattern with `ITransactionalIdempotencyStore`
 
-When the consumer mutates internal database state and publishes domain/integration events, use `ITransactionalIdempotencyStore` (implemented by PostgreSQL, SQL Server, MySQL, MariaDB, and Oracle providers). This ensures that **message deduplication, domain mutation, and the Transactional Outbox commit in a single ACID transaction**:
+When the consumer mutates internal database state and publishes domain/integration events, use `ITransactionalIdempotencyStore` (implemented by PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, and SQLite providers). This ensures that **message deduplication, domain mutation, and the Transactional Outbox commit in a single ACID transaction**:
 
 ```csharp
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Dapper;
 using EricksonLopez.Idempotency;
+using EricksonLopez.Idempotency.Exceptions;
 
 public sealed class ProcessPaymentConsumer
 {
@@ -140,16 +143,21 @@ public sealed class ProcessPaymentConsumer
             retentionDuration: TimeSpan.FromDays(7),
             cancellationToken: cancellationToken);
 
-        if (claim.IsCompleted)
+        if (claim.Status == ClaimResultStatus.FingerprintMismatch)
+        {
+            throw new IdempotencyFingerprintMismatchException(key.Value, claim.ExistingFingerprint ?? string.Empty, fingerprint);
+        }
+
+        if (claim.IsReplay)
         {
             // Already processed and committed earlier. Safe broker ACK!
             return;
         }
 
-        if (claim.IsConflict)
+        if (!claim.IsAcquired)
         {
             // Another worker currently holds active lease. Throw to trigger broker redelivery with backoff.
-            throw new InvalidOperationException($"Concurrent processing in flight for message: {envelope.MessageId}");
+            throw new IdempotencyConflictException(key.Value);
         }
 
         // 2. Open connection and begin single atomic ACID transaction
@@ -158,37 +166,39 @@ public sealed class ProcessPaymentConsumer
 
         try
         {
-            // 3. Perform domain state mutation
-            await connection.ExecuteAsync(
-                @"UPDATE orders 
-                     SET payment_status = 'Captured', updated_at_utc = @Now 
-                   WHERE order_id = @OrderId AND tenant_id = @TenantId",
-                new { Now = DateTimeOffset.UtcNow, OrderId = envelope.Message.OrderId, TenantId = envelope.TenantId },
-                transaction: transaction);
+            // 3. Perform domain state mutation via Pure ADO.NET on the shared DbConnection + DbTransaction
+            await using (var updateCmd = connection.CreateCommand())
+            {
+                updateCmd.Transaction = transaction;
+                updateCmd.CommandText = "UPDATE orders SET payment_status = 'Captured', updated_at_utc = @Now WHERE order_id = @OrderId AND tenant_id = @TenantId";
+                var pNow = updateCmd.CreateParameter(); pNow.ParameterName = "@Now"; pNow.Value = DateTimeOffset.UtcNow; updateCmd.Parameters.Add(pNow);
+                var pOrd = updateCmd.CreateParameter(); pOrd.ParameterName = "@OrderId"; pOrd.Value = envelope.Message.OrderId; updateCmd.Parameters.Add(pOrd);
+                var pTen = updateCmd.CreateParameter(); pTen.ParameterName = "@TenantId"; pTen.Value = envelope.TenantId; updateCmd.Parameters.Add(pTen);
+                await updateCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
 
-            // 4. Stage Outbox event for downstream publication
-            await connection.ExecuteAsync(
-                @"INSERT INTO outbox_messages (id, tenant_id, event_type, payload, created_at_utc) 
-                  VALUES (@Id, @TenantId, @EventType, @Payload, @CreatedAtUtc)",
-                new
-                {
-                    Id = Guid.NewGuid(),
-                    TenantId = envelope.TenantId,
-                    EventType = "OrderPaymentCapturedEvent",
-                    Payload = JsonSerializer.Serialize(new { envelope.Message.OrderId, envelope.Message.Amount }),
-                    CreatedAtUtc = DateTimeOffset.UtcNow
-                },
-                transaction: transaction);
+            // 4. Stage Outbox event for downstream publication in the SAME transaction
+            await using (var outboxCmd = connection.CreateCommand())
+            {
+                outboxCmd.Transaction = transaction;
+                outboxCmd.CommandText = "INSERT INTO outbox_messages (id, tenant_id, event_type, payload, created_at_utc) VALUES (@Id, @TenantId, @EventType, @Payload, @CreatedAtUtc)";
+                var pId = outboxCmd.CreateParameter(); pId.ParameterName = "@Id"; pId.Value = Guid.NewGuid(); outboxCmd.Parameters.Add(pId);
+                var pTen = outboxCmd.CreateParameter(); pTen.ParameterName = "@TenantId"; pTen.Value = envelope.TenantId; outboxCmd.Parameters.Add(pTen);
+                var pEvt = outboxCmd.CreateParameter(); pEvt.ParameterName = "@EventType"; pEvt.Value = "OrderPaymentCapturedEvent"; outboxCmd.Parameters.Add(pEvt);
+                var pPay = outboxCmd.CreateParameter(); pPay.ParameterName = "@Payload"; pPay.Value = JsonSerializer.Serialize(new { envelope.Message.OrderId, envelope.Message.Amount }); outboxCmd.Parameters.Add(pPay);
+                var pNow = outboxCmd.CreateParameter(); pNow.ParameterName = "@CreatedAtUtc"; pNow.Value = DateTimeOffset.UtcNow; outboxCmd.Parameters.Add(pNow);
+                await outboxCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
 
             // 5. Mark idempotency record COMPLETED within the SAME database transaction
             var marked = await _idempotencyStore.MarkCompletedAsync(
                 tenantId: envelope.TenantId,
                 scope: "Payments",
                 key: key,
-                ownerToken: claim.OwnerToken,
-                concurrencyVersion: claim.ConcurrencyVersion,
+                ownerToken: claim.OwnerToken!.Value,
+                concurrencyVersion: claim.ConcurrencyVersion!.Value,
                 statusCode: 200,
-                headers: null,
+                headers: new Dictionary<string, string[]>(),
                 responseBody: ReadOnlyMemory<byte>.Empty,
                 retentionDuration: TimeSpan.FromDays(7),
                 connection: connection,
@@ -197,7 +207,7 @@ public sealed class ProcessPaymentConsumer
 
             if (!marked)
             {
-                throw new DBConcurrencyException("Failed to commit idempotency record: lease stolen by zombie worker recovery.");
+                throw new IdempotencyLeaseExpiredException(key.Value);
             }
 
             // 6. Commit all operations atomically
@@ -212,9 +222,9 @@ public sealed class ProcessPaymentConsumer
                 tenantId: envelope.TenantId,
                 scope: "Payments",
                 key: key,
-                ownerToken: claim.OwnerToken,
-                concurrencyVersion: claim.ConcurrencyVersion,
-                cancellationToken: cancellationToken);
+                ownerToken: claim.OwnerToken!.Value,
+                concurrencyVersion: claim.ConcurrencyVersion!.Value,
+                cancellationToken: CancellationToken.None);
 
             throw;
         }
@@ -268,33 +278,38 @@ public sealed class MassTransitIdempotencyFilter<T> : IFilter<ConsumeContext<T>>
             retentionDuration: TimeSpan.FromDays(7),
             cancellationToken: context.CancellationToken);
 
-        if (claim.IsCompleted)
+        if (claim.IsReplay)
         {
             // Already processed; short-circuit pipeline to acknowledge message
             return;
         }
 
-        if (claim.IsConflict)
+        if (!claim.IsAcquired)
         {
             // In-flight by competing instance; defer processing with retry
-            throw new ConcurrencyException($"Message {messageId} is currently being processed by another consumer.");
+            throw new EricksonLopez.Idempotency.Exceptions.IdempotencyConflictException(key.Value);
         }
 
         try
         {
             await next.Send(context);
 
-            await _store.MarkCompletedAsync(
+            var marked = await _store.MarkCompletedAsync(
                 tenantId: tenantId,
                 scope: typeof(T).Name,
                 key: key,
-                ownerToken: claim.OwnerToken,
-                concurrencyVersion: claim.ConcurrencyVersion,
+                ownerToken: claim.OwnerToken!.Value,
+                concurrencyVersion: claim.ConcurrencyVersion!.Value,
                 statusCode: 200,
-                headers: null,
+                headers: new System.Collections.Generic.Dictionary<string, string[]>(),
                 responseBody: ReadOnlyMemory<byte>.Empty,
                 retentionDuration: TimeSpan.FromDays(7),
                 cancellationToken: context.CancellationToken);
+
+            if (!marked)
+            {
+                throw new EricksonLopez.Idempotency.Exceptions.IdempotencyLeaseExpiredException(key.Value);
+            }
         }
         catch
         {
@@ -302,9 +317,9 @@ public sealed class MassTransitIdempotencyFilter<T> : IFilter<ConsumeContext<T>>
                 tenantId: tenantId,
                 scope: typeof(T).Name,
                 key: key,
-                ownerToken: claim.OwnerToken,
-                concurrencyVersion: claim.ConcurrencyVersion,
-                cancellationToken: context.CancellationToken);
+                ownerToken: claim.OwnerToken!.Value,
+                concurrencyVersion: claim.ConcurrencyVersion!.Value,
+                cancellationToken: System.Threading.CancellationToken.None);
 
             throw;
         }
@@ -343,16 +358,16 @@ public static class WolverineIdempotencyMiddleware
             retentionDuration: TimeSpan.FromDays(7),
             cancellationToken: cancellationToken);
 
-        if (claim.IsCompleted)
+        if (claim.IsReplay)
         {
             // Stop handler execution and acknowledge message
             return HandlerContinuation.Stop;
         }
 
-        if (claim.IsConflict)
+        if (!claim.IsAcquired)
         {
             // Triggers Wolverine retry policy with jitter
-            throw new ConcurrencyException("Message lease is currently locked by a competing node.");
+            throw new EricksonLopez.Idempotency.Exceptions.IdempotencyConflictException(key.Value);
         }
 
         return HandlerContinuation.Continue;

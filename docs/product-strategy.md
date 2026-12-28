@@ -17,7 +17,7 @@
 5. [Competitive Advantages](#5-competitive-advantages)
 6. [Prioritization Scoring System](#6-prioritization-scoring-system)
 7. [Opportunity Map](#7-opportunity-map)
-8. [Horizon Roadmap](#8-horizon-roadmap)
+8. [Released Capabilities (v1.0.0 Baseline)](#8-released-capabilities-v100-baseline)
 9. [What We Must NOT Build](#9-what-we-must-not-build)
 10. [Competitive Positioning](#10-competitive-positioning)
 11. [Differentiation Strategy](#11-differentiation-strategy)
@@ -50,7 +50,7 @@ This problem manifests in two primary layers:
 
 ### Product Classification
 
-**Enterprise Infrastructure Library Ecosystem** for the `EricksonLopez.*` suite. It is not an isolated point-solution: it integrates seamlessly into a broader architectural ecosystem (`Mediator`, `SharedKernel`, `Result`, `MultiTenancy`, `Resilience`, `Outbox`).
+**Infrastructure Library Suite** for `EricksonLopez.*`. It is not an isolated point-solution: it composes directly with `Mediator`, `SharedKernel`, `Result`, `MultiTenancy`, `Resilience`, and `Outbox`.
 
 ### Primary Use Cases
 
@@ -94,7 +94,7 @@ Grouping related capabilities provides clearer evaluation:
 
 #### 2.2 Low Adoption Impact vs. High Value Features
 
-- **Architecture Tests (NetArchTest)**: High maintainer value for enforcing code invariants; secondary for consumers.
+- **Architecture Tests (BCL `System.Reflection`)**: High maintainer value for enforcing code invariants without external rule-engine dependencies; secondary for consumers.
 - **BenchmarkDotNet Suite**: High credibility value when published in official documentation.
 - **SourceLink + Symbol Packages (`.snupkg`)**: Standard .NET packaging baseline.
 - **TreatWarningsAsErrors**: Internal compiler quality gate.
@@ -115,7 +115,7 @@ Features table baseline required for production viability:
 
 | Feature | Architectural Justification | Current Status |
 |---|---|---|
-| Atomic exactly-once execution | Core reason for existence | COVERED (superior database-level guarantees) |
+| Atomic effectively-once transactional execution | Core reason for existence | COVERED (database-level CAS + shared ACID transaction guarantees) |
 | Response replay (status + headers + body) | Standard HTTP idempotency contract | COVERED |
 | In-flight conflict detection (409 Conflict) | Standard distributed coordination behavior | COVERED (with `Retry-After: 2`) |
 | Request fingerprint validation | Prevents key reuse payload collisions | COVERED (SHA-256 multi-field) |
@@ -141,7 +141,7 @@ Features table baseline required for production viability:
 |---|---|---|
 | Fencing tokens for zombie recovery | Stronger consistency model than lock TTLs | `concurrency_version` column + CAS SQL statements |
 | Canonical SHA-256 Multi-Field Fingerprinting | Prevents cross-user and cross-scope replay | `IdempotencyFingerprintHasher.cs` |
-| Native Atomic Statements across SQL Providers | ACID atomicity without cache abstractions | `ON CONFLICT`, `MERGE WITH (HOLDLOCK)`, `INSERT IGNORE` |
+| Native Atomic Statements across SQL Providers | ACID atomicity without cache abstractions | `ON CONFLICT DO NOTHING`, `UPDLOCK, HOLDLOCK`, `INSERT INTO` + unique-violation catch (`1062` / `ORA-00001` / `1555,2067,19`) |
 | Pure Hexagonal Architecture (6 SPI Ports) | Clean separation of concerns | `IIdempotencyStore`, `IIdempotencySerializer`, etc. |
 | In-Memory Store for Testing | Zero-friction deterministic unit tests | `InMemoryIdempotencyStore.cs` |
 
@@ -241,19 +241,15 @@ Clean contracts (`IIdempotencyStore`, `ITransactionalIdempotencyStore`, `IIdempo
 
 ---
 
-## 8. Horizon Roadmap
+## 8. Released Capabilities (v1.0.0 Baseline)
 
-### Horizon 1 (v1.0.0 Current Release) — ✅ COMPLETED
+### Baseline Scope — COMPLETED
 - Full core engine with deterministic SHA-256 fingerprinting and OpenTelemetry instrumentation.
 - 13 published packages covering Abstractions, Core, AspNetCore, Mediator, Result, Testing, PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite, and Redis.
 - `ITransactionalIdempotencyStore` for atomic Outbox + Idempotency patterns.
 - `CacheOnlySuccessResponses`, `TenantIdExtractor`, and `IdempotencyCleanupBackgroundService`.
 - 17 Architecture Decision Records (ADRs 001 to 017) documenting all architectural choices and systematic rejections.
 - Interactive 11-level Showcase and BenchmarkDotNet performance suite.
-
-### Horizon 2 (Future Exploration)
-- Research: Dedicated message broker consumer middleware (`EricksonLopez.Idempotency.Messaging`).
-- Research: .NET Aspire dashboard integration for visual idempotency state inspection.
 
 ---
 
@@ -265,8 +261,8 @@ Clean contracts (`IIdempotencyStore`, `ITransactionalIdempotencyStore`, `IIdempo
 2. **NO-2: `IDistributedCache` as Core Storage SPI** (ADR-013)  
    `IDistributedCache` lacks atomic claim-and-fence primitives. Permanently rejected in favor of `IIdempotencyStore`.
 
-3. **NO-3: Downlevel Framework Targeting (.NET Standard / .NET 8)** (ADR-014)  
-   Preserves clean C# 13 and .NET 10 Native AOT idioms without `#if` preprocessor pollution.
+3. **NO-3: Downlevel Framework Targeting (.NET Standard / Legacy EOL Frameworks)** (ADR-014)  
+   Preserves clean C# 14 and pure .NET 10 LTS Native AOT idioms without `#if` preprocessor pollution.
 
 4. **NO-4: External Distributed Locking in Core** (ADR-015)  
    Fencing tokens and database CAS operations provide provable correctness without external locking dependencies.
@@ -288,7 +284,7 @@ Clean contracts (`IIdempotencyStore`, `ITransactionalIdempotencyStore`, `IIdempo
 ### Three Core Value Propositions
 
 1. **Database-Grade Correctness**: Monotonically increasing fencing tokens protect against zombie workers and race conditions without fragile lock TTLs.
-2. **Enterprise & Multi-Tenant Native**: Built-in `TenantId` partitioning across relational and Redis storage providers with seamless CQRS/Mediator integration.
+2. **Multi-Tenant Native**: Built-in `TenantId` partitioning across relational and Redis storage providers with CQRS/Mediator pipeline support.
 3. **Native AOT Without Compromise**: Zero reflection on hot paths, 100% trimming compatible for fast startup and minimal memory footprint.
 
 ---
@@ -297,7 +293,7 @@ Clean contracts (`IIdempotencyStore`, `ITransactionalIdempotencyStore`, `IIdempo
 
 ### Primary Pillar: Provable Correctness
 - Concurrency versioning (`concurrency_version` integer) eliminates split-brain updates.
-- Atomic SQL dialect constructs (`ON CONFLICT`, `MERGE WITH (HOLDLOCK)`, `INSERT IGNORE`).
+- Atomic SQL dialect constructs (`ON CONFLICT DO NOTHING`, `UPDLOCK, HOLDLOCK`, `INSERT INTO` + unique-violation catch + CAS `UPDATE`).
 - Rigorous integration tests validating 100 concurrent requests against single-execution guarantees.
 
 ### Secondary Pillar: Native AOT Readiness
@@ -305,7 +301,7 @@ Clean contracts (`IIdempotencyStore`, `ITransactionalIdempotencyStore`, `IIdempo
 - Compile-time source generators for JSON payload serialization.
 
 ### Tertiary Pillar: Enterprise Ecosystem Synergy
-- Seamless composability with `EricksonLopez.Result`, `EricksonLopez.Mediator`, and transactional Outbox patterns.
+- Direct composability with `EricksonLopez.Result`, `EricksonLopez.Mediator`, and transactional Outbox patterns.
 
 ---
 
@@ -331,11 +327,11 @@ Clean contracts (`IIdempotencyStore`, `ITransactionalIdempotencyStore`, `IIdempo
 
 ## 14. Executive Decision
 
-The `EricksonLopez.Idempotency` v1.0.0 release establishes an enterprise-grade architectural foundation:
+The `EricksonLopez.Idempotency` v1.0.0 release establishes a core idempotency foundation:
 
 1. **All critical invariants resolved**: Multi-tenant extraction, CQRS pipeline propagation, and `CacheOnlySuccessResponses` are implemented and verified.
 2. **Comprehensive multi-database SPI**: 7 persistence providers (PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite, Redis) and 1 in-memory testing provider.
-3. **Strict adherence to ADR boundaries**: 17 ADRs provide transparent rationale for architectural inclusions and systematic rejections.
+3. **Strict adherence to ADR boundaries**: 18 ADRs provide transparent rationale for architectural inclusions and systematic rejections.
 4. **Production-ready observability**: Integrated OpenTelemetry tracing and metrics enable deep operational insight.
 
 ---

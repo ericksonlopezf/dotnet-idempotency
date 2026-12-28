@@ -8,34 +8,28 @@ using EricksonLopez.Idempotency.Testing;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates fault tolerance, crash recovery, stale lease recovery, and the complete
-/// exception hierarchy (IdempotencyException → IdempotencyConflictException,
-/// IdempotencyFingerprintMismatchException, IdempotencyLeaseExpiredException).
-/// </summary>
 public sealed class Level6ErrorHandling : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 6 — Fault Tolerance, Zombie Lease Recovery & Exception Hierarchy";
 
-    /// <inheritdoc/>
     public string Description => "Zombie worker lease TTL expiry, automatic recovery with fencing tokens, and the complete idempotency exception hierarchy.";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
-        // ─── 1. Exception Hierarchy ───────────────────────────────────────────────
+        // 1. Exception Hierarchy
         Console.WriteLine("1. Exception hierarchy (IdempotencyException base class):");
         Console.WriteLine("   IdempotencyException");
-        Console.WriteLine("     ├─ IdempotencyConflictException      (.Key property)");
+        Console.WriteLine("     ├─ IdempotencyConflictException            (.Key property)");
         Console.WriteLine("     ├─ IdempotencyFingerprintMismatchException (.Key, .ExpectedFingerprint, .ActualFingerprint)");
-        Console.WriteLine("     └─ IdempotencyLeaseExpiredException  (.Key property)");
+        Console.WriteLine("     ├─ IdempotencyLeaseExpiredException        (.Key property)");
+        Console.WriteLine("     └─ IdempotencyTransientException           (transient storage outage / deadlock signal)");
 
         // Demonstrate construction of each exception
         var baseEx = new IdempotencyException("Base idempotency error message.");
         var conflictEx = new IdempotencyConflictException("TX-CONFLICT");
         var mismatchEx = new IdempotencyFingerprintMismatchException("TX-MISMATCH", "expected-fp-hash", "actual-fp-hash");
         var leaseEx = new IdempotencyLeaseExpiredException("TX-LEASE");
+        var transientEx = new IdempotencyTransientException("Simulated transient storage outage.");
 
         Console.WriteLine($"\n   IdempotencyException:                 '{baseEx.Message}'");
         Console.WriteLine($"   IdempotencyConflictException.Key:     '{conflictEx.Key}' — {conflictEx.Message}");
@@ -43,6 +37,7 @@ public sealed class Level6ErrorHandling : ILevel
         Console.WriteLine($"   FingerprintMismatchException.Expected: '{mismatchEx.ExpectedFingerprint}'");
         Console.WriteLine($"   FingerprintMismatchException.Actual:   '{mismatchEx.ActualFingerprint}'");
         Console.WriteLine($"   IdempotencyLeaseExpiredException.Key: '{leaseEx.Key}' — {leaseEx.Message}");
+        Console.WriteLine($"   IdempotencyTransientException:        '{transientEx.Message}'");
 
         // Polymorphic catch pattern
         try { throw conflictEx; }
@@ -51,7 +46,7 @@ public sealed class Level6ErrorHandling : ILevel
             Console.WriteLine($"\n   [catch IdempotencyException + subtype filter] Caught: {ex.GetType().Name}");
         }
 
-        // ─── 2. Zombie Worker Lease Recovery ─────────────────────────────────────
+        // 2. Zombie Worker Lease Recovery
         Console.WriteLine("\n2. Zombie Worker Lease Recovery Scenario (Worker 1 crashes midway):");
 
         var store = new InMemoryIdempotencyStore();
@@ -92,7 +87,7 @@ public sealed class Level6ErrorHandling : ILevel
             Console.ResetColor();
         }
 
-        // ─── 3. MarkFailedAsync — AllowRetryOnFailure pattern ────────────────────
+        // 3. MarkFailedAsync — AllowRetryOnFailure pattern
         Console.WriteLine("\n3. MarkFailedAsync — error recovery and retry pattern:");
 
         var store2 = new InMemoryIdempotencyStore();

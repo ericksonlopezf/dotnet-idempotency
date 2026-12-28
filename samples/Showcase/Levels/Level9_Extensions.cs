@@ -17,25 +17,18 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates multi-database persistence adapter configurations across all supported relational
-/// and in-memory engines, including ITransactionalIdempotencyStore participation and Redis.
-/// </summary>
 public sealed class Level9Extensions : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 9 — Multi-Database Persistence Adapters";
 
-    /// <inheritdoc/>
     public string Description => "Configuring all relational and Redis persistence providers via DI extension methods. All providers shown as code examples (real connections require external infrastructure).";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
         Console.WriteLine("Available Storage Providers in EricksonLopez.Idempotency:\n");
 
-        // ─── 1. PostgreSQL ────────────────────────────────────────────────────────
-        Console.WriteLine("1. PostgreSQL (Npgsql + Dapper) — EricksonLopez.Idempotency.PostgreSql:");
+        // 1. PostgreSQL
+        Console.WriteLine("1. PostgreSQL (Npgsql, Pure ADO.NET) — EricksonLopez.Idempotency.PostgreSql:");
         Console.WriteLine(@"
    // NpgsqlDataSource must be registered first (e.g., via Npgsql.DependencyInjection):
    builder.Services.AddNpgsqlDataSource(""Host=localhost;Database=mydb;Username=app;Password=secret"");
@@ -48,18 +41,18 @@ public sealed class Level9Extensions : ILevel
    Implements: ITransactionalIdempotencyStore (supports shared IDbConnection + IDbTransaction)
 ");
 
-        // ─── 2. SQL Server ────────────────────────────────────────────────────────
-        Console.WriteLine("2. SQL Server (Microsoft.Data.SqlClient + Dapper) — EricksonLopez.Idempotency.SqlServer:");
+        // 2. SQL Server
+        Console.WriteLine("2. SQL Server (Microsoft.Data.SqlClient, Pure ADO.NET) — EricksonLopez.Idempotency.SqlServer:");
         Console.WriteLine(@"
    services.AddSqlServerIdempotencyStore(connectionString);
 
-   Strategy: MERGE INTO idempotency_records WITH (HOLDLOCK) ...
-             or IF NOT EXISTS atomic batch INSERT
+   Strategy: IF NOT EXISTS (SELECT 1 FROM idempotency_records WITH (UPDLOCK, HOLDLOCK) ...) INSERT ...
+             (XACT_ABORT-safe concurrency probe + CAS UPDATE)
    Implements: ITransactionalIdempotencyStore
 ");
 
-        // ─── 3. MySQL ─────────────────────────────────────────────────────────────
-        Console.WriteLine("3. MySQL (MySqlConnector + Dapper) — EricksonLopez.Idempotency.MySql:");
+        // 3. MySQL
+        Console.WriteLine("3. MySQL (MySqlConnector, Pure ADO.NET) — EricksonLopez.Idempotency.MySql:");
         Console.WriteLine(@"
    // MySqlDataSource must be registered first:
    services.AddSingleton(_ => new MySqlDataSourceBuilder(""Server=localhost;Database=mydb;Uid=app;Pwd=secret;"").Build());
@@ -67,12 +60,12 @@ public sealed class Level9Extensions : ILevel
    // Then register the idempotency store (takes MySqlDataSource from DI):
    services.AddMySqlIdempotencyStore();
 
-   Strategy: INSERT IGNORE INTO idempotency_records (...)
+   Strategy: INSERT INTO idempotency_records (...) + duplicate-key 1062 probe + versioned CAS UPDATE
    Implements: ITransactionalIdempotencyStore
 ");
 
-        // ─── 4. MariaDB ───────────────────────────────────────────────────────────
-        Console.WriteLine("4. MariaDB (MySqlConnector + Dapper) — EricksonLopez.Idempotency.MariaDb:");
+        // 4. MariaDB
+        Console.WriteLine("4. MariaDB (MySqlConnector, Pure ADO.NET) — EricksonLopez.Idempotency.MariaDb:");
         Console.WriteLine(@"
    // MySqlDataSource must be registered first (MariaDB uses MySqlConnector driver):
    services.AddSingleton(_ => new MySqlDataSourceBuilder(""Server=localhost;Database=mydb;Uid=app;Pwd=secret;"").Build());
@@ -80,31 +73,30 @@ public sealed class Level9Extensions : ILevel
    // Then register the idempotency store (takes MySqlDataSource from DI):
    services.AddMariaDbIdempotencyStore();
 
-   Strategy: INSERT IGNORE INTO idempotency_records (...)
+   Strategy: INSERT INTO idempotency_records (...) + duplicate-key 1062 probe + versioned CAS UPDATE
    Implements: ITransactionalIdempotencyStore
 ");
 
-        // ─── 5. SQLite ────────────────────────────────────────────────────────────
-        Console.WriteLine("5. SQLite (Microsoft.Data.Sqlite + Dapper) — EricksonLopez.Idempotency.Sqlite:");
+        // 5. SQLite
+        Console.WriteLine("5. SQLite (Microsoft.Data.Sqlite, Pure ADO.NET) — EricksonLopez.Idempotency.Sqlite:");
         Console.WriteLine(@"
    services.AddSqliteIdempotencyStore(connectionString);
 
-   Strategy: INSERT OR IGNORE INTO idempotency_records (...)
-   Implements: IIdempotencyStore
+   Strategy: INSERT INTO idempotency_records (...) + primary-key conflict probe + versioned CAS UPDATE
+   Implements: ITransactionalIdempotencyStore
    Note: Ideal for local development, integration tests, and embedded scenarios.
 ");
 
-        // ─── 6. Oracle ────────────────────────────────────────────────────────────
-        Console.WriteLine("6. Oracle (Oracle.ManagedDataAccess.Core + Dapper) — EricksonLopez.Idempotency.Oracle:");
+        // 6. Oracle
+        Console.WriteLine("6. Oracle (Oracle.ManagedDataAccess.Core, Pure ADO.NET) — EricksonLopez.Idempotency.Oracle:");
         Console.WriteLine(@"
    services.AddOracleIdempotencyStore(connectionString);
 
-   Strategy: MERGE INTO idempotency_records USING DUAL ON (...)
-             WHEN NOT MATCHED THEN INSERT ...
-   Implements: ITransactionalIdempotencyStore
+   Strategy: INSERT INTO idempotency_records (...) + ORA-00001 conflict probe + versioned CAS UPDATE
+   Implements: ITransactionalIdempotencyStore (JIT/Server runtime; Native AOT excluded due to ODP.NET driver reflection)
 ");
 
-        // ─── 7. Redis ─────────────────────────────────────────────────────────────
+        // 7. Redis
         Console.WriteLine("7. Redis (StackExchange.Redis + Lua Scripts) — EricksonLopez.Idempotency.Redis:");
         Console.WriteLine(@"
    // Option A: provide connection string directly (registers IConnectionMultiplexer internally)
@@ -127,7 +119,7 @@ public sealed class Level9Extensions : ILevel
          Use for high-throughput, low-latency scenarios where SQL databases are a bottleneck.
 ");
 
-        // ─── 8. ITransactionalIdempotencyStore — atomic participation ─────────────
+        // 8. ITransactionalIdempotencyStore — atomic participation
         Console.WriteLine("8. ITransactionalIdempotencyStore — atomic Outbox coordination:");
         Console.WriteLine(@"
    // Pattern: check at runtime before calling transactional overload
@@ -149,7 +141,7 @@ public sealed class Level9Extensions : ILevel
    // NOT supported: Redis (no SQL transaction boundary).
 ");
 
-        // ─── 9. InMemoryIdempotencyStore — for testing ────────────────────────────
+        // 9. InMemoryIdempotencyStore — for testing
         Console.WriteLine("9. InMemoryIdempotencyStore (Testing package) — unit tests and local development:");
         Console.WriteLine(@"
    // Install: EricksonLopez.Idempotency.Testing
@@ -164,7 +156,7 @@ public sealed class Level9Extensions : ILevel
    // Does NOT persist across process restarts.
 ");
 
-        // ─── 10. Live Executable Verification of All Adapters & Pipeline Extensions ─
+        // 10. Live Executable Verification of All Adapters & Pipeline Extensions
         Console.WriteLine("\n10. Live Executable Verification of Storage & Pipeline Registrations:");
         var testServices = new ServiceCollection();
         testServices.AddPostgreSqlIdempotencyStore();

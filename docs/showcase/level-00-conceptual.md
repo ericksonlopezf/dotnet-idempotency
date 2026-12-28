@@ -1,13 +1,13 @@
 # Level 00: Conceptual Foundations & Architecture
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
 ## 1. What is EricksonLopez.Idempotency?
 
-`EricksonLopez.Idempotency` is an enterprise-grade, Native AOT-first architectural framework designed to guarantee **effectively-once execution semantics** across HTTP APIs, background workers, and distributed messaging subscribers in .NET 10.
+`EricksonLopez.Idempotency` is a Native AOT-first idempotency library designed to guarantee **effectively-once execution semantics** across HTTP APIs, background workers, and distributed messaging subscribers in .NET 10.
 
 ---
 
@@ -37,7 +37,7 @@ Idempotency is distinct from other enterprise consistency concerns. The followin
 |---|---|---|---|
 | **Idempotency** | *"Is this the same logical operation?"* | At-most-once execution; deterministic replay. | `EricksonLopez.Idempotency` |
 | **Concurrency** | *"Did the underlying state change concurrently?"* | Optimistic lock detection; version conflict detection. | `EricksonLopez.Concurrency` |
-| **Transactions** | *"Are these multi-table operations atomic?"* | ACID transactional boundary coordination. | `EricksonLopez.Transactions` |
+| **Transactions** | *"Are these multi-table operations atomic?"* | ACID transactional boundary coordination. | `EricksonLopez.Transaction` |
 | **Outbox** | *"How do we publish events safely without dual-writes?"* | Reliable at-least-once message publication. | `EricksonLopez.Outbox` |
 | **Resilience** | *"How do we recover from transient network faults?"* | Circuit breaking, retries, and rate limiting. | `EricksonLopez.Resilience` |
 | **Result** | *"How is the business outcome represented?"* | Railway-oriented explicit error handling. | `EricksonLopez.Result` |
@@ -50,21 +50,21 @@ Idempotency is distinct from other enterprise consistency concerns. The followin
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Processing: TryAcquireAsync (AcquiredNew)
-    
+    [*] --> Processing: "TryAcquireAsync (AcquiredNew)"
+
     state Processing {
         [*] --> ExecutingHandler
-        ExecutingHandler --> MarkCompleted: Succeeded (HTTP 2xx)
-        ExecutingHandler --> MarkFailed: Exception / Failed (HTTP 4xx/5xx)
+        ExecutingHandler --> MarkCompleted: "Succeeded (HTTP 2xx)"
+        ExecutingHandler --> MarkFailed: "Exception / Failed (HTTP 4xx/5xx)"
     }
-    
-    Processing --> Completed: MarkCompletedAsync (Fencing Token Matched)
-    Processing --> Failed: MarkFailedAsync (Lease Released)
-    Processing --> Processing: TryAcquireAsync (AcquiredStale - Lease Stealing)
-    
-    Completed --> Completed: TryAcquireAsync (CompletedReplay)
-    Completed --> [*]: CleanupExpiredRecordsAsync (TTL Purge)
-    Failed --> Processing: TryAcquireAsync (Retry Permitted)
+
+    Processing --> Completed: "MarkCompletedAsync (Fencing Token Matched)"
+    Processing --> Failed: "MarkFailedAsync (Lease Released)"
+    Processing --> Processing: "TryAcquireAsync (AcquiredStale - Lease Stealing)"
+
+    Completed --> Completed: "TryAcquireAsync (CompletedReplay)"
+    Completed --> [*]: "CleanupExpiredRecordsAsync (TTL Purge)"
+    Failed --> Processing: "TryAcquireAsync (Retry Permitted)"
 ```
 
 ### State Semantics

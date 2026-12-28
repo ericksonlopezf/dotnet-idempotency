@@ -8,7 +8,7 @@ Rejected
 
 **Status**: Rejected (Permanent)  
 **Date**: 2026-08-27  
-**Author**: Erickson López  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
 **Tags**: serialization, native-aot, dependencies, backwards-compatibility
 
@@ -80,6 +80,9 @@ AOT-safe serialization for all response caching and request fingerprinting opera
 Consumers who need `Newtonsoft.Json` behavior can implement the `IIdempotencySerializer` interface:
 
 ```csharp
+// Registration:
+services.AddSingleton<IIdempotencySerializer, NewtonsoftIdempotencySerializer>();
+
 public sealed class NewtonsoftIdempotencySerializer : IIdempotencySerializer
 {
     public ReadOnlyMemory<byte> Serialize<T>(T value) =>
@@ -88,9 +91,6 @@ public sealed class NewtonsoftIdempotencySerializer : IIdempotencySerializer
     public T? Deserialize<T>(ReadOnlyMemory<byte> bytes) =>
         JsonConvert.DeserializeObject<T>(Encoding.UTF8.GetString(bytes.Span));
 }
-
-// Registration:
-services.AddSingleton<IIdempotencySerializer, NewtonsoftIdempotencySerializer>();
 ```
 
 This keeps the `Newtonsoft.Json` dependency entirely in the consumer's project and does not contaminate the

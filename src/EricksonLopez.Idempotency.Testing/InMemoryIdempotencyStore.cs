@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
+using System.Collections.ObjectModel;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,13 +12,16 @@ namespace EricksonLopez.Idempotency.Testing;
 /// Provides a thread-safe in-memory implementation of <see cref="IIdempotencyStore"/> for unit testing and local development.
 /// </summary>
 /// <remarks>
-/// This store maintains records in a thread-safe in-memory collection and supports deterministic time
-/// control via <see cref="TimeProvider"/>. It is intended for testing and development environments only.
+/// This store maintains records in a thread-safe in-memory collection keyed by structured composite tuples
+/// and supports deterministic time control via <see cref="TimeProvider"/>. It is intended for testing and development environments only.
 /// </remarks>
 public sealed class InMemoryIdempotencyStore : IIdempotencyStore
 {
+    private static readonly IReadOnlyDictionary<string, string[]> _emptyHeaders =
+        new ReadOnlyDictionary<string, string[]>(new Dictionary<string, string[]>(0));
+
     private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<string, StoredRecord> _records = new();
+    private readonly ConcurrentDictionary<(Guid TenantId, string Scope, string Key), StoredRecord> _records = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InMemoryIdempotencyStore"/> class.
@@ -51,45 +54,55 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
         {
             if (_records.TryGetValue(recordKey, out var existing))
             {
-                // 1. Check fingerprint mismatch
-                if (!string.Equals(existing.Fingerprint, fingerprint, StringComparison.Ordinal))
+                // 1. While within the retention window, reject any payload tampering / key hijacking across ALL statuses (INV-04 / Feature 16)
+                if (existing.RetentionExpiresAtUtc >= now &&
+                    !string.Equals(existing.Fingerprint, fingerprint, StringComparison.Ordinal))
                 {
-                    return Task.FromResult(new IdempotencyClaimResult(ClaimResultStatus.FingerprintMismatch, null, null, null, existing.Fingerprint));
+                    return Task.FromResult(new IdempotencyClaimResult(
+                        ClaimResultStatus.FingerprintMismatch, null, null, null, existing.Fingerprint));
                 }
 
-                // 2. Check if completed
-                if (existing.Status == IdempotencyStatus.Completed)
+                // 2. Unexpired completed record replays cached response
+                if (existing.Status == IdempotencyStatus.Completed && existing.RetentionExpiresAtUtc >= now)
                 {
                     var cachedResponse = new CachedIdempotencyResponse(
                         existing.StatusCode,
-                        existing.Headers ?? new Dictionary<string, string[]>(),
-                        existing.ResponseBody);
-                    return Task.FromResult(new IdempotencyClaimResult(ClaimResultStatus.CompletedReplay, null, null, cachedResponse, existing.Fingerprint));
+                        CloneHeaders(existing.Headers),
+                        existing.ResponseBody.ToArray());
+
+                    return Task.FromResult(new IdempotencyClaimResult(
+                        ClaimResultStatus.CompletedReplay, null, null, cachedResponse, existing.Fingerprint));
                 }
 
-                // 3. Check if active processing
+                // 3. Active in-flight processing lease returns conflict
                 if (existing.Status == IdempotencyStatus.Processing && existing.LeaseExpiresAtUtc >= now)
                 {
-                    return Task.FromResult(new IdempotencyClaimResult(ClaimResultStatus.InFlightConflict, null, null, null, existing.Fingerprint));
+                    return Task.FromResult(new IdempotencyClaimResult(
+                        ClaimResultStatus.InFlightConflict, null, null, null, existing.Fingerprint));
                 }
 
-                // 4. Steal expired lease or retry failed record
+                // 3. Steal expired lease, retry failed record, or recycle retention-expired completed record
                 var updated = existing with
                 {
+                    Fingerprint = fingerprint,
                     Status = IdempotencyStatus.Processing,
                     OwnerToken = ownerToken,
                     ConcurrencyVersion = existing.ConcurrencyVersion + 1,
-                    LeaseExpiresAtUtc = leaseExpiresAt
+                    StatusCode = 0,
+                    Headers = null,
+                    ResponseBody = ReadOnlyMemory<byte>.Empty,
+                    LeaseExpiresAtUtc = leaseExpiresAt,
+                    RetentionExpiresAtUtc = retentionExpiresAt
                 };
 
                 if (_records.TryUpdate(recordKey, updated, existing))
                 {
-                    return Task.FromResult(new IdempotencyClaimResult(ClaimResultStatus.AcquiredStale, ownerToken, updated.ConcurrencyVersion, null, null));
+                    return Task.FromResult(new IdempotencyClaimResult(
+                        ClaimResultStatus.AcquiredStale, ownerToken, updated.ConcurrencyVersion, null, null));
                 }
             }
             else
             {
-                // Record does not exist: attempt insertion
                 var newRecord = new StoredRecord(
                     Fingerprint: fingerprint,
                     Status: IdempotencyStatus.Processing,
@@ -103,7 +116,8 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
 
                 if (_records.TryAdd(recordKey, newRecord))
                 {
-                    return Task.FromResult(new IdempotencyClaimResult(ClaimResultStatus.AcquiredNew, ownerToken, 1, null, null));
+                    return Task.FromResult(new IdempotencyClaimResult(
+                        ClaimResultStatus.AcquiredNew, ownerToken, 1, null, null));
                 }
             }
         }
@@ -126,21 +140,30 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
 
         var recordKey = BuildKey(tenantId, scope, key);
         var now = _timeProvider.GetUtcNow();
+        var clonedHeaders = CloneHeaders(headers);
+        var clonedBody = responseBody.ToArray();
 
-        if (_records.TryGetValue(recordKey, out var existing))
+        while (_records.TryGetValue(recordKey, out var existing))
         {
-            if (existing.OwnerToken == ownerToken && existing.ConcurrencyVersion == concurrencyVersion)
+            if (existing.Status != IdempotencyStatus.Processing ||
+                existing.OwnerToken != ownerToken ||
+                existing.ConcurrencyVersion != concurrencyVersion)
             {
-                var updated = existing with
-                {
-                    Status = IdempotencyStatus.Completed,
-                    StatusCode = statusCode,
-                    Headers = headers,
-                    ResponseBody = responseBody,
-                    RetentionExpiresAtUtc = now.Add(retentionDuration)
-                };
+                return Task.FromResult(false);
+            }
 
-                return Task.FromResult(_records.TryUpdate(recordKey, updated, existing));
+            var updated = existing with
+            {
+                Status = IdempotencyStatus.Completed,
+                StatusCode = statusCode,
+                Headers = clonedHeaders,
+                ResponseBody = clonedBody,
+                RetentionExpiresAtUtc = now.Add(retentionDuration)
+            };
+
+            if (_records.TryUpdate(recordKey, updated, existing))
+            {
+                return Task.FromResult(true);
             }
         }
 
@@ -160,16 +183,23 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
 
         var recordKey = BuildKey(tenantId, scope, key);
 
-        if (_records.TryGetValue(recordKey, out var existing))
+        while (_records.TryGetValue(recordKey, out var existing))
         {
-            if (existing.OwnerToken == ownerToken && existing.ConcurrencyVersion == concurrencyVersion)
+            if (existing.Status != IdempotencyStatus.Processing ||
+                existing.OwnerToken != ownerToken ||
+                existing.ConcurrencyVersion != concurrencyVersion)
             {
-                var updated = existing with
-                {
-                    Status = IdempotencyStatus.Failed
-                };
+                return Task.FromResult(false);
+            }
 
-                return Task.FromResult(_records.TryUpdate(recordKey, updated, existing));
+            var updated = existing with
+            {
+                Status = IdempotencyStatus.Failed
+            };
+
+            if (_records.TryUpdate(recordKey, updated, existing))
+            {
+                return Task.FromResult(true);
             }
         }
 
@@ -184,16 +214,26 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var expiredKeys = _records
-            .Where(r => r.Value.RetentionExpiresAtUtc < utcNow)
-            .Take(batchSize)
-            .Select(r => r.Key)
-            .ToList();
+        if (batchSize <= 0)
+        {
+            return Task.FromResult(0);
+        }
 
         var count = 0;
-        foreach (var k in expiredKeys)
+        var dictCollection = (ICollection<KeyValuePair<(Guid TenantId, string Scope, string Key), StoredRecord>>)_records;
+
+        foreach (var entry in _records)
         {
-            if (_records.TryRemove(k, out _))
+            if (count >= batchSize)
+            {
+                break;
+            }
+
+            var record = entry.Value;
+            var isRetentionExpired = record.RetentionExpiresAtUtc < utcNow;
+            var isSafeToPurge = record.Status != IdempotencyStatus.Processing || record.LeaseExpiresAtUtc < utcNow;
+
+            if (isRetentionExpired && isSafeToPurge && dictCollection.Remove(entry))
             {
                 count++;
             }
@@ -207,7 +247,25 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
     /// </summary>
     public void Clear() => _records.Clear();
 
-    private static string BuildKey(Guid tenantId, string scope, IdempotencyKey key) => $"{tenantId:D}:{scope}:{key.Value}";
+    private static (Guid TenantId, string Scope, string Key) BuildKey(Guid tenantId, string scope, IdempotencyKey key) =>
+        (tenantId, scope, key.Value);
+
+    private static IReadOnlyDictionary<string, string[]> CloneHeaders(IReadOnlyDictionary<string, string[]>? source)
+    {
+        if (source is null || source.Count == 0)
+        {
+            return _emptyHeaders;
+        }
+
+        var copy = new Dictionary<string, string[]>(source.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in source)
+        {
+            var values = kvp.Value;
+            copy[kvp.Key] = values is null ? [] : (string[])values.Clone();
+        }
+
+        return new ReadOnlyDictionary<string, string[]>(copy);
+    }
 
     private sealed record StoredRecord(
         string Fingerprint,

@@ -1,7 +1,7 @@
 # Unknown Outcome & Network Ambiguity
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -26,11 +26,11 @@ When a timeout occurs on the client, the outcome is strictly **Unknown**:
 
 A catastrophic anti-pattern is marking an operation as `Failed` whenever a client timeout or cancellation occurs:
 ```csharp
-// ANTI-PATTERN:
+// ANTI-PATTERN: do NOT mark an in-flight record failed when the DB commit outcome is unknown.
 catch (TimeoutException)
 {
     // WRONG! The database transaction might have committed!
-    await store.MarkFailedAsync(...); 
+    await store.MarkFailedAsync(tenantId, scope, key, ownerToken, concurrencyVersion, CancellationToken.None);
 }
 ```
 

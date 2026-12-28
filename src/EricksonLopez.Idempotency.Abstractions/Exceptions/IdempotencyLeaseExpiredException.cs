@@ -6,9 +6,8 @@ namespace EricksonLopez.Idempotency.Exceptions;
 /// Represents an exception thrown when an operation discovers its ownership lease has expired and could not be finalized.
 /// </summary>
 /// <remarks>
-/// In the default execution pipeline, <c>IdempotencyEngine</c> logs lease expiration without throwing to avoid masking
-/// domain operation success. Custom stores, distributed locking wrappers, or manual lease coordinators may throw this
-/// exception when strict lease fencing is enforced.
+/// <c>IdempotencyEngine</c> throws this exception when <c>MarkCompletedAsync</c> returns <see langword="false"/> due to
+/// monotonic fencing rejection (rolling back any coordinated <see cref="ITransactionContext"/> first so zombie domain mutations are aborted).
 /// </remarks>
 public sealed class IdempotencyLeaseExpiredException : IdempotencyException
 {

@@ -11,11 +11,11 @@ This document provides a comprehensive technical reference for idempotency guara
 | **In-Memory** | `EricksonLopez.Idempotency.Testing` | `TimeProvider` TTL | `ConcurrentDictionary` CAS | Composite Key | Monotonic Version | Yes |
 | **Redis** | `EricksonLopez.Idempotency.Redis` | Native Redis Key TTL (PX) | Atomic Lua script (`EVAL`) | Key Prefix (`{tenant}:{scope}:{key}`) | Lua CAS Evaluation | Yes |
 | **PostgreSQL** | `EricksonLopez.Idempotency.PostgreSql` | `lease_expires_at_utc` Column | `ON CONFLICT DO NOTHING` | Column `tenant_id` | `UPDATE ... RETURNING concurrency_version` | Yes |
-| **SQL Server** | `EricksonLopez.Idempotency.SqlServer` | `lease_expires_at_utc` Column | `IF NOT EXISTS (UPDLOCK, HOLDLOCK) INSERT` | Column `tenant_id` | `UPDATE ... OUTPUT INSERTED.concurrency_version` | Yes |
-| **MySQL** | `EricksonLopez.Idempotency.MySql` | `lease_expires_at_utc` Column | `INSERT IGNORE INTO` | Column `tenant_id` | Version Conditioned `UPDATE` | Yes |
-| **MariaDB** | `EricksonLopez.Idempotency.MariaDb` | `lease_expires_at_utc` Column | `INSERT IGNORE INTO` | Column `tenant_id` | Version Conditioned `UPDATE` | Yes |
-| **Oracle** | `EricksonLopez.Idempotency.Oracle` | `lease_expires_at_utc` Column | `MERGE INTO ... USING DUAL` | Column `tenant_id` | `UPDATE ... RETURNING concurrency_version INTO` | **No** (Driver reflection) |
-| **SQLite** | `EricksonLopez.Idempotency.Sqlite` | `lease_expires_at_utc` Column | `INSERT OR IGNORE INTO` | Column `tenant_id` | Version Conditioned `UPDATE` | Yes |
+| **SQL Server** | `EricksonLopez.Idempotency.SqlServer` | `lease_expires_at_utc` Column | `IF NOT EXISTS (UPDLOCK, HOLDLOCK) INSERT` | Column `tenant_id` | Version Conditioned `UPDATE` (`@ExpectedVersion`) | Partial (`EX-AOT-PARTIAL`) |
+| **MySQL** | `EricksonLopez.Idempotency.MySql` | `lease_expires_at_utc` Column | `INSERT INTO` (`1062` unique catch) | Column `tenant_id` | Version Conditioned `UPDATE` (`@ExpectedVersion`) | Yes |
+| **MariaDB** | `EricksonLopez.Idempotency.MariaDb` | `lease_expires_at_utc` Column | `INSERT INTO` (`1062` unique catch) | Column `tenant_id` | Version Conditioned `UPDATE` (`@ExpectedVersion`) | Yes |
+| **Oracle** | `EricksonLopez.Idempotency.Oracle` | `lease_expires_at_utc` Column | `INSERT INTO` (`ORA-00001` unique catch) | Column `tenant_id` | Version Conditioned `UPDATE` (`:ExpectedVersion`) | **No** (Driver reflection) |
+| **SQLite** | `EricksonLopez.Idempotency.Sqlite` | `lease_expires_at_utc` Column | `INSERT INTO` (`1555`/`2067`/`19` unique catch) | Column `tenant_id` | Version Conditioned `UPDATE` (`@ExpectedVersion`) | Yes |
 
 ---
 

@@ -4,7 +4,7 @@ using System;
 namespace EricksonLopez.Idempotency.PostgreSql;
 
 /// <summary>
-/// Internal DTO used for mapping rows directly from PostgreSQL query projections.
+/// Represents an internal DTO that maps rows directly from PostgreSQL query projections.
 /// </summary>
 internal sealed class PostgresRecordDto
 {

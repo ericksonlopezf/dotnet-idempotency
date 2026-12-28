@@ -1,7 +1,7 @@
 # Lease Ownership, Stealing & Fencing Tokens
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -36,14 +36,21 @@ SET owner_token = @NewOwnerToken,
     concurrency_version = concurrency_version + 1,
     status = 1,
     fingerprint = @Fingerprint,
-    lease_expires_at_utc = @NewLeaseExpiresAt,
-    created_at_utc = @Now
+    response_status_code = NULL,
+    response_headers = NULL,
+    response_body = NULL,
+    completed_at_utc = NULL,
+    lease_expires_at_utc = clock_timestamp() + (@LeaseDurationMs * INTERVAL '1 millisecond'),
+    retention_expires_at_utc = clock_timestamp() + (@RetentionDurationSeconds * INTERVAL '1 second'),
+    created_at_utc = clock_timestamp()
 WHERE tenant_id = @TenantId
   AND scope = @Scope
   AND idempotency_key = @Key
+  AND concurrency_version = @ExpectedVersion
   AND (
-      (status = 1 AND lease_expires_at_utc < @Now)
+      (status = 1 AND lease_expires_at_utc < clock_timestamp())
       OR status = 3
+      OR (status = 2 AND retention_expires_at_utc < clock_timestamp())
   )
 RETURNING concurrency_version;
 ```

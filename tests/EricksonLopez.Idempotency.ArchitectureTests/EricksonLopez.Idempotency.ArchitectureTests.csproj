@@ -19,7 +19,6 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="AwesomeAssertions" />
-    <PackageReference Include="NetArchTest.Rules" />
     <PackageReference Include="coverlet.collector">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
@@ -30,6 +29,12 @@
     <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.Abstractions\EricksonLopez.Idempotency.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Idempotency\EricksonLopez.Idempotency.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.PostgreSql\EricksonLopez.Idempotency.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.SqlServer\EricksonLopez.Idempotency.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.MySql\EricksonLopez.Idempotency.MySql.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.MariaDb\EricksonLopez.Idempotency.MariaDb.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.Oracle\EricksonLopez.Idempotency.Oracle.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.Sqlite\EricksonLopez.Idempotency.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.Redis\EricksonLopez.Idempotency.Redis.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.AspNetCore\EricksonLopez.Idempotency.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.Mediator\EricksonLopez.Idempotency.Mediator.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Idempotency.Result\EricksonLopez.Idempotency.Result.csproj" />

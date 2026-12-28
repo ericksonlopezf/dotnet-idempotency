@@ -9,23 +9,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates the quick start workflow, core primitives, and basic execution replay mechanics.
-/// Covers: IdempotencyKey (all factory overloads), IdempotencyScope (all factory overloads),
-/// IdempotencyEngine, IdempotencyFingerprintHasher, InMemoryIdempotencyStore.
-/// </summary>
 public sealed class Level1QuickStart : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 1 — Quick Start & Primitives";
 
-    /// <inheritdoc/>
     public string Description => "IdempotencyKey / IdempotencyScope factories, TryParse, operators, IdempotencyEngine first use and replay.";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
-        // ─── 1. IdempotencyKey — All factory overloads ───────────────────────────
+        // 1. IdempotencyKey — All factory overloads
         Console.WriteLine("Step 1: IdempotencyKey — factory overloads and operators...");
 
         // ctor
@@ -67,7 +59,7 @@ public sealed class Level1QuickStart : ILevel
         var keyFromExplicit = (IdempotencyKey)"EXPLICIT-CAST-001";
         Console.WriteLine($" -> [explicit cast]   '{keyFromExplicit.Value}'");
 
-        // ─── 2. IdempotencyScope — All factory overloads ─────────────────────────
+        // 2. IdempotencyScope — All factory overloads
         Console.WriteLine("\nStep 2: IdempotencyScope — factory overloads...");
 
         // Default sentinel
@@ -86,7 +78,7 @@ public sealed class Level1QuickStart : ILevel
         string scopeString = scopeViaCtor;
         Console.WriteLine($" -> [implicit→string] '{scopeString}'");
 
-        // ─── 3. Full engine execution cycle ──────────────────────────────────────
+        // 3. Full engine execution cycle
         Console.WriteLine("\nStep 3: IdempotencyEngine — first execution and deterministic replay...");
 
         var store = new InMemoryIdempotencyStore();
@@ -129,12 +121,5 @@ public sealed class Level1QuickStart : ILevel
         }
     }
 
-    /// <summary>
-    /// Represents the sample order creation outcome.
-    /// </summary>
-    /// <param name="OrderId">The unique order identifier.</param>
-    /// <param name="Status">The order status.</param>
-    /// <param name="Amount">The order monetary amount.</param>
-    /// <param name="CreatedAt">The creation timestamp.</param>
     public sealed record OrderResult(string OrderId, string Status, decimal Amount, DateTimeOffset CreatedAt);
 }

@@ -1,14 +1,14 @@
 # Design & Domain Model: EricksonLopez.Idempotency
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
 ## 1. Conceptual Domain Primitives
 
 ### 1.1 `IdempotencyKey`
-A strongly-typed, immutable value object representing the unique operation identifier provided by the client or message producer (maximum 128 UTF-8 characters).
+A strongly-typed, immutable value object representing the unique operation identifier provided by the client or message producer (maximum 128 UTF-16 characters; `MaxLength = 128`).
 
 ### 1.2 `IdempotencyScope`
 A string partition boundary (e.g. `/api/v1/payments` or `CreateOrderCommand`) that scopes key uniqueness to a specific logical operation.

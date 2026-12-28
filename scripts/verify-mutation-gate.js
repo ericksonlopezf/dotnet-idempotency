@@ -3,6 +3,22 @@ const fs = require('fs');
 const path = require('path');
 
 const MAX_REPORT_AGE_DAYS = 7;
+const REQUIRED_PACKAGE_COUNT = 13;
+
+/**
+ * Extracts reported (evaluated, total) package count when present in a Stryker status description.
+ * @param {string} description
+ * @returns {{ evaluated: number, total: number } | null}
+ */
+function parsePackageCountFromDescription(description) {
+  if (!description) return null;
+  const match = /\b(\d+)\s*\/\s*(\d+)\s*packages?\b/i.exec(description);
+  if (!match) return null;
+  return {
+    evaluated: Number.parseInt(match[1], 10),
+    total: Number.parseInt(match[2], 10),
+  };
+}
 
 /**
  * Loads threshold configuration from stryker-config.json (Single Source of Truth).
@@ -240,13 +256,19 @@ async function verifyMutationGate({ github, context, core }) {
     }
   }
 
-  // Condition 4: Previous run had failed threshold or non-success state
+  // Condition 4: Previous run had failed threshold, incomplete package matrix, or non-success state
   if (!needsStryker) {
     const scoreValue = mutationScore !== null ? mutationScore : (statusState === 'success' ? 100.0 : 0.0);
     const evaluation = evaluateScore(scoreValue, thresholds);
-    if (!evaluation.passedBreak || statusState !== 'success') {
+    const pkgCoverage = parsePackageCountFromDescription(statusDescription);
+    const incompleteMatrix = pkgCoverage !== null &&
+      (pkgCoverage.evaluated < pkgCoverage.total || pkgCoverage.evaluated < REQUIRED_PACKAGE_COUNT);
+
+    if (!evaluation.passedBreak || statusState !== 'success' || incompleteMatrix) {
       needsStryker = true;
-      triggerReason = `Condition 4 (Gate Failure): Previous Stryker report on 'main' achieved ${scoreValue}% (< break threshold ${thresholds.break}%) or state was '${statusState}'`;
+      triggerReason = incompleteMatrix
+        ? `Condition 4 (Incomplete Matrix): Previous Stryker report evaluated only ${pkgCoverage.evaluated}/${Math.max(pkgCoverage.total, REQUIRED_PACKAGE_COUNT)} packages`
+        : `Condition 4 (Gate Failure): Previous Stryker report on 'main' achieved ${scoreValue}% (< break threshold ${thresholds.break}%) or state was '${statusState}'`;
       console.log(`[INFO] 🔄 ${triggerReason}. Re-running Stryker mutation testing.`);
     }
   }
@@ -316,5 +338,7 @@ module.exports = verifyMutationGate;
 module.exports.verifyMutationGate = verifyMutationGate;
 module.exports.loadThresholds = loadThresholds;
 module.exports.parseScoreFromDescription = parseScoreFromDescription;
+module.exports.parsePackageCountFromDescription = parsePackageCountFromDescription;
 module.exports.evaluateScore = evaluateScore;
 module.exports.MAX_REPORT_AGE_DAYS = MAX_REPORT_AGE_DAYS;
+module.exports.REQUIRED_PACKAGE_COUNT = REQUIRED_PACKAGE_COUNT;

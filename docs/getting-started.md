@@ -1,13 +1,13 @@
 # Getting Started with EricksonLopez.Idempotency
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
 ## 1. Introduction
 
-`EricksonLopez.Idempotency` is an enterprise-grade architectural idempotency framework for .NET 10. It guarantees that repeated requests, retries, message redeliveries, and concurrent requests produce **at most one observable side-effect** and safely replay cached outcomes.
+`EricksonLopez.Idempotency` is an idempotency and lease-coordination library for .NET 10. It guarantees that repeated requests, retries, message redeliveries, and concurrent requests produce **at most one observable side-effect** and safely replay cached outcomes.
 
 ---
 
@@ -22,7 +22,7 @@ dotnet add package EricksonLopez.Idempotency
 # ASP.NET Core endpoint filters and middleware
 dotnet add package EricksonLopez.Idempotency.AspNetCore
 
-# PostgreSQL persistence adapter (Dapper + Raw SQL)
+# PostgreSQL persistence adapter (Pure ADO.NET + Raw SQL)
 dotnet add package EricksonLopez.Idempotency.PostgreSql
 
 # Mediator pipeline integration (Optional)

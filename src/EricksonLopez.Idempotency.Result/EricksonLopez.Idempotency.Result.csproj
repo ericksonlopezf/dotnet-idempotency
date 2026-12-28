@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>EricksonLopez.Idempotency.Result</RootNamespace>
     <AssemblyName>EricksonLopez.Idempotency.Result</AssemblyName>
     <Description>Result Pattern integration for EricksonLopez.Idempotency providing functional error factories and mapping.</Description>
@@ -11,7 +11,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EricksonLopez.Idempotency.Abstractions\EricksonLopez.Idempotency.Abstractions.csproj" />
-    <ProjectReference Include="..\EricksonLopez.Idempotency\EricksonLopez.Idempotency.csproj" />
   </ItemGroup>
 
   <ItemGroup>

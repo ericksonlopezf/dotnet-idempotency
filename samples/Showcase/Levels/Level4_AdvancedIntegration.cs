@@ -9,37 +9,34 @@ using EricksonLopez.Idempotency.Result;
 using EricksonLopez.Idempotency.Testing;
 using EricksonLopez.Mediator;
 using EricksonLopez.Result;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates advanced ecosystem integration: Result pattern error mapping (all three error factories),
-/// AsErrorResult extension method, Mediator IdempotencyPipelineBehavior, and ITransactionalIdempotencyStore
-/// atomic Outbox + Idempotency pattern.
-/// </summary>
 public sealed class Level4AdvancedIntegration : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 4 — Advanced Ecosystem Integration (Result & Mediator)";
 
-    /// <inheritdoc/>
     public string Description => "IdempotencyErrors (all factories), AsErrorResult<T>(), IdempotencyPipelineBehavior, ITransactionalIdempotencyStore atomic Outbox pattern.";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
-        // ─── 1. IdempotencyErrors — all three factory methods ─────────────────────
+        // 1. IdempotencyErrors — all three factory methods
         Console.WriteLine("1. EricksonLopez.Result — IdempotencyErrors factory methods:");
 
         var conflictError = IdempotencyErrors.InFlightConflict("TX-001");
         var mismatchError = IdempotencyErrors.FingerprintMismatch("TX-001");
         var leaseLostError = IdempotencyErrors.LeaseLost("TX-001");
+        var storeUnavailableError = IdempotencyErrors.StoreUnavailable("TX-001");
+        var invalidKeyError = IdempotencyErrors.InvalidKey("TX-001", "must not contain control characters");
 
         Console.WriteLine($" -> InFlightConflict:    Code='{conflictError.Code}', Type={conflictError.Type}");
         Console.WriteLine($" -> FingerprintMismatch: Code='{mismatchError.Code}', Type={mismatchError.Type}");
         Console.WriteLine($" -> LeaseLost:           Code='{leaseLostError.Code}', Type={leaseLostError.Type}");
+        Console.WriteLine($" -> StoreUnavailable:    Code='{storeUnavailableError.Code}', Type={storeUnavailableError.Type}");
+        Console.WriteLine($" -> InvalidKey:          Code='{invalidKeyError.Code}', Type={invalidKeyError.Type}");
 
-        // ─── 2. AsErrorResult<T>() — IdempotencyClaimResult extension ────────────
+        // 2. AsErrorResult<T>() — IdempotencyClaimResult extension
         Console.WriteLine("\n2. IdempotencyResultExtensions.AsErrorResult<T>() — mapping claim results to Result<T>:");
 
         var store0 = new InMemoryIdempotencyStore();
@@ -66,7 +63,7 @@ public sealed class Level4AdvancedIntegration : ILevel
         var conflictResult = conflictClaim.AsErrorResult<TransferFundsResult>("RESULT-KEY-002");
         Console.WriteLine($" -> AsErrorResult on InFlightConflict:   IsFailure={conflictResult?.IsFailure}, Error={conflictResult?.Error.Code}");
 
-        // ─── 3. IdempotencyPipelineBehavior ──────────────────────────────────────
+        // 3. IdempotencyPipelineBehavior
         Console.WriteLine("\n3. EricksonLopez.Mediator IdempotencyPipelineBehavior<TRequest, TResponse>:");
 
         var store = new InMemoryIdempotencyStore();
@@ -101,18 +98,18 @@ public sealed class Level4AdvancedIntegration : ILevel
             Console.ResetColor();
         }
 
-        // ─── 4. AddMediatorIdempotency() — DI registration ───────────────────────
+        // 4. AddMediatorIdempotency() — DI registration
         Console.WriteLine("\n4. AddMediatorIdempotency() — how to register via DI:");
         Console.WriteLine(@"
    services.AddMediatorIdempotency();
    // Internally: services.AddIdempotencyCore()
-   //             services.TryAddTransient(typeof(IPipelineBehavior<,>),
-   //                                      typeof(IdempotencyPipelineBehavior<,>));
+   //             services.TryAddScoped(typeof(IPipelineBehavior<,>),
+   //                                   typeof(IdempotencyPipelineBehavior<,>));
    //
    // All commands implementing IIdempotentRequest are automatically guarded.
 ");
 
-        // ─── 5. ITransactionalIdempotencyStore — atomic Outbox pattern ───────────
+        // 5. ITransactionalIdempotencyStore — atomic Outbox pattern
         Console.WriteLine("5. ITransactionalIdempotencyStore — atomic Outbox + Idempotency pattern:");
         Console.WriteLine(@"
    // Sequence: BEGIN TX → Domain Mutation → Outbox Event → MarkCompleted → COMMIT TX
@@ -126,69 +123,74 @@ public sealed class Level4AdvancedIntegration : ILevel
    // 2. Outbox event (dual-write prevention)
    await outboxWriter.WriteAsync(orderPlacedEvent, conn, tx, ct);
 
-   // 3. Mark idempotency as completed within the SAME transaction:
+   // 3. Mark idempotency as completed within the SAME transaction AND verify fencing return:
    if (store is ITransactionalIdempotencyStore txStore)
    {
-       await txStore.MarkCompletedAsync(
+       var committed = await txStore.MarkCompletedAsync(
            tenantId, scope, key, ownerToken, version,
            statusCode, headers, body, retention,
            conn, tx, ct);
+       if (!committed)
+       {
+           await tx.RollbackAsync(ct);
+           throw new IdempotencyLeaseExpiredException(key.Value);
+       }
    }
 
    await tx.CommitAsync(ct);
 
-   // Supported in: PostgreSqlIdempotencyStore, SqlServerIdempotencyStore,
-   //               OracleIdempotencyStore, MySqlIdempotencyStore,
-   //               MariaDbIdempotencyStore.
-   // Note: SqliteIdempotencyStore implements IIdempotencyStore (standalone embedded/testing).
+   // Supported in all 6 relational providers: PostgreSqlIdempotencyStore, SqlServerIdempotencyStore,
+   // OracleIdempotencyStore, MySqlIdempotencyStore, MariaDbIdempotencyStore, and SqliteIdempotencyStore.
 ");
+
+        // 6. Unified Pipeline Execution (ExecutePipelineAsync & IdempotencyPipelineResult)
+        Console.WriteLine("6. IdempotencyEngine.ExecutePipelineAsync & IdempotencyPipelineResult factories:");
+        var pipelineEngine = new IdempotencyEngine(
+            store, policy, serializer, new AsyncLocalIdempotencyContextAccessor(), NullLogger<IdempotencyEngine>.Instance);
+        var pipelineKey = new IdempotencyKey("PIPELINE-KEY-001");
+        var pipelineFp = IdempotencyFingerprintHasher.Compute("POST", "pipeline-scope", Guid.Empty.ToString(), null, System.Text.Encoding.UTF8.GetBytes("{\"op\":1}"));
+
+        var pipelineResult = await pipelineEngine.ExecutePipelineAsync(
+            Guid.Empty,
+            "pipeline-scope",
+            pipelineKey,
+            pipelineFp,
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromDays(7),
+            _ => Task.FromResult(new ExecutionResponse(200, null, System.Text.Encoding.UTF8.GetBytes("{\"ok\":true}"))));
+
+        var sampleExecResponse = new ExecutionResponse(201);
+        var resExecuted = IdempotencyPipelineResult.FromExecuted(sampleExecResponse, pipelineKey);
+        var resUncached = IdempotencyPipelineResult.FromUncached(new ExecutionResponse(500), pipelineKey);
+        var resReplay = IdempotencyPipelineResult.FromReplay(null, pipelineKey);
+        var resConflict = IdempotencyPipelineResult.FromConflict(pipelineKey);
+        var resMismatch = IdempotencyPipelineResult.FromFingerprintMismatch(pipelineKey, "fp-a", "fp-b");
+        Console.WriteLine($" -> ExecutePipelineAsync Outcome: {pipelineResult.Outcome} (IsSuccess={pipelineResult.IsSuccess})");
+        Console.WriteLine($" -> Factories: FromExecuted={resExecuted.Outcome}, FromUncached={resUncached.Outcome}, FromReplay={resReplay.Outcome}, FromConflict={resConflict.Outcome}, FromFingerprintMismatch={resMismatch.Outcome}");
 
         Console.ForegroundColor = ConsoleColor.Green;
         Console.WriteLine("[SUCCESS] All Level 4 integrations demonstrated.");
         Console.ResetColor();
     }
 
-    /// <summary>
-    /// Represents a mock pipeline next delegate for funds transfer.
-    /// </summary>
     public readonly struct TransferNext : INext<TransferFundsResult>
     {
         private readonly Func<TransferFundsResult> _handler;
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="TransferNext"/> struct.
-        /// </summary>
-        /// <param name="handler">The handler delegate to invoke.</param>
         public TransferNext(Func<TransferFundsResult> handler)
         {
             _handler = handler;
         }
 
-        /// <inheritdoc/>
         public ValueTask<TransferFundsResult> InvokeAsync() => new ValueTask<TransferFundsResult>(_handler());
     }
 
-    /// <summary>
-    /// Represents a command for transferring funds between accounts.
-    /// </summary>
-    /// <param name="FromAccount">The source account number.</param>
-    /// <param name="ToAccount">The target account number.</param>
-    /// <param name="Amount">The amount to transfer.</param>
-    /// <param name="Key">The idempotency key string.</param>
     public sealed record TransferFundsCommand(string FromAccount, string ToAccount, decimal Amount, string Key) : IIdempotentRequest
     {
-        /// <inheritdoc/>
         public IdempotencyKey IdempotencyKey => new IdempotencyKey(Key);
 
-        /// <inheritdoc/>
-        /// <remarks>In multi-tenant systems, resolve TenantId from the current tenant context (e.g., EricksonLopez.MultiTenancy.ITenantContext).</remarks>
         public Guid TenantId => Guid.Empty;
     }
 
-    /// <summary>
-    /// Represents the result of a funds transfer operation.
-    /// </summary>
-    /// <param name="TransactionId">The unique transaction identifier.</param>
-    /// <param name="Amount">The transferred amount.</param>
     public sealed record TransferFundsResult(string TransactionId, decimal Amount);
 }

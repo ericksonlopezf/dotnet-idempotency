@@ -71,7 +71,7 @@ public sealed class MediatorPipelineBehaviorTests
 
         result.Should().BeEquivalentTo(new TestResponseDto(200, "TenantOK"));
         recordingStore.LastTenantId.Should().Be(tenant);
-        recordingStore.LastScope.Should().Be(typeof(MultiTenantCommand).FullName);
+        recordingStore.LastScope.Should().Be(ScopeHasher.Normalize(typeof(MultiTenantCommand).FullName!));
         recordingStore.LastLeaseDuration.Should().Be(TimeSpan.FromMinutes(2));
         recordingStore.LastRetentionDuration.Should().Be(TimeSpan.FromDays(7));
     }
@@ -183,7 +183,7 @@ public sealed class MediatorPipelineBehaviorTests
     }
 
     [Fact]
-    public void AddMediatorIdempotency_RegistersRequiredServicesAndResolvesPipelineBehavior()
+    public void AddMediatorIdempotency_ServiceCollection_RegistersAndResolvesPipelineBehavior()
     {
         var services = new ServiceCollection();
         services.AddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();

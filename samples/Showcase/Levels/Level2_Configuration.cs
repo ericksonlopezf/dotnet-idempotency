@@ -7,25 +7,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates configuration options, DI registration, and ASP.NET Core / Mediator extension methods.
-/// Covers: IdempotencyOptions (all properties), IdempotencyCleanupOptions, AddIdempotencyCore,
-/// AddIdempotencyCleanupService, AddAspNetCoreIdempotency, UseIdempotency (shown as code comment
-/// since IApplicationBuilder requires a full WebApplication), WithIdempotency, WithIdempotency(group),
-/// UseTenantIdExtractor, AddMediatorIdempotency.
-/// </summary>
 public sealed class Level2Configuration : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 2 — Complete Configuration & Options";
 
-    /// <inheritdoc/>
     public string Description => "Full configuration surface: IdempotencyOptions, cleanup service, DI registration for Core / AspNetCore / Mediator.";
 
-    /// <inheritdoc/>
     public Task ExecuteAsync()
     {
-        // ─── 1. AddIdempotencyCore ────────────────────────────────────────────────
+        // 1. AddIdempotencyCore
         Console.WriteLine("Step 1: AddIdempotencyCore — complete IdempotencyOptions surface...");
 
         var services = new ServiceCollection();
@@ -52,7 +42,7 @@ public sealed class Level2Configuration : ILevel
             };
         });
 
-        // ─── 2. AddIdempotencyCleanupService ─────────────────────────────────────
+        // 2. AddIdempotencyCleanupService
         Console.WriteLine("\nStep 2: AddIdempotencyCleanupService — periodic cleanup background service...");
 
         services.AddIdempotencyCleanupService(cleanup =>
@@ -75,8 +65,14 @@ public sealed class Level2Configuration : ILevel
         Console.WriteLine($"    - CacheOnlySuccessResponses:  {optionsInstance.CacheOnlySuccessResponses}");
         Console.WriteLine($"    - TenantIdExtractor:          {(optionsInstance.TenantIdExtractor is not null ? "Configured (Custom Delegate)" : "Default (null)")}");
         Console.WriteLine($"    - Blocklisted Headers ({optionsInstance.ResponseHeadersBlocklist.Count}):  {string.Join(", ", optionsInstance.ResponseHeadersBlocklist)}");
+        Console.WriteLine($"    - IsHeaderCacheable('Content-Type'): {optionsInstance.IsHeaderCacheable("Content-Type")}");
+        Console.WriteLine($"    - IsHeaderCacheable('Set-Cookie'):   {optionsInstance.IsHeaderCacheable("Set-Cookie")}");
 
-        // ─── 3. AddAspNetCoreIdempotency ─────────────────────────────────────────
+        var optionsValidator = new IdempotencyOptionsValidator();
+        var validationResult = optionsValidator.Validate(null, optionsInstance);
+        Console.WriteLine($"    - IdempotencyOptionsValidator.Validate: Succeeded={validationResult.Succeeded}");
+
+        // 3. AddAspNetCoreIdempotency
         Console.WriteLine("\nStep 3: AddAspNetCoreIdempotency — ASP.NET Core integration...");
         Console.WriteLine(@"
    // Registers core services + IdempotentEndpointFilter (scoped):
@@ -98,7 +94,7 @@ public sealed class Level2Configuration : ILevel
    });
 ");
 
-        // ─── 4. UseIdempotency (middleware) ───────────────────────────────────────
+        // 4. UseIdempotency (middleware)
         Console.WriteLine("Step 4: UseIdempotency — HTTP middleware pipeline...");
         Console.WriteLine(@"
    // In Program.cs / Startup.Configure:
@@ -113,7 +109,7 @@ public sealed class Level2Configuration : ILevel
    //  6. Returns 409 Conflict on fingerprint mismatch
 ");
 
-        // ─── 5. WithIdempotency — Minimal API endpoint & group ────────────────────
+        // 5. WithIdempotency — Minimal API endpoint & group
         Console.WriteLine("Step 5: WithIdempotency — Minimal API endpoint filter and group...");
         Console.WriteLine(@"
    // Per-endpoint (RouteHandlerBuilder):
@@ -141,15 +137,15 @@ public sealed class Level2Configuration : ILevel
    public IActionResult NonIdempotentPing() => Ok();
 ");
 
-        // ─── 6. AddMediatorIdempotency ────────────────────────────────────────────
+        // 6. AddMediatorIdempotency
         Console.WriteLine("Step 6: AddMediatorIdempotency — Mediator pipeline behavior...");
         Console.WriteLine(@"
    // Registers IdempotencyPipelineBehavior<,> as open generic IPipelineBehavior<,>:
    services.AddMediatorIdempotency();
 
    // Internally calls AddIdempotencyCore() and registers:
-   //   services.TryAddTransient(typeof(IPipelineBehavior<,>),
-   //                            typeof(IdempotencyPipelineBehavior<,>));
+   //   services.TryAddScoped(typeof(IPipelineBehavior<,>),
+   //                         typeof(IdempotencyPipelineBehavior<,>));
    //
    // Every ICommand / IQuery that also implements IIdempotentRequest will
    // automatically be guarded by the pipeline behavior.

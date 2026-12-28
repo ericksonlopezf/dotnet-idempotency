@@ -23,7 +23,7 @@ ADRs fall into two categories:
 | [ADR-002](adr-002-idempotency-independent-of-resilience.md) | Idempotency is Independent of Resilience | Accepted | 2026-09-04 |
 | [ADR-003](adr-003-idempotency-does-not-replace-concurrency.md) | Idempotency Does Not Replace Concurrency Control | Accepted | 2026-09-04 |
 | [ADR-004](adr-004-lease-ownership-fencing-token-model.md) | Lease Ownership & Fencing Token Model | Accepted | 2026-09-04 |
-| [ADR-005](adr-005-postgresql-dapper-persistence.md) | PostgreSQL + Dapper as Reference Persistence Strategy | Accepted | 2026-09-04 |
+| [ADR-005](adr-005-postgresql-dapper-persistence.md) | PostgreSQL Pure ADO.NET as Reference Persistence Strategy | Accepted | 2026-09-04 |
 | [ADR-006](adr-006-deterministic-sha256-fingerprint-strategy.md) | Deterministic SHA-256 Fingerprint Strategy | Accepted | 2026-09-04 |
 | [ADR-007](adr-007-transaction-coordination-model.md) | Transaction Coordination Model | Accepted | 2026-09-04 |
 | [ADR-008](adr-008-outbox-integration-flow.md) | Outbox Integration Flow | Accepted | 2026-09-04 |
@@ -66,23 +66,22 @@ Idempotency prevents duplicate execution of the same logical operation. Concurre
 ### ADR-004 — Lease Ownership & Fencing Token Model
 **Status**: Accepted
 
-Uses expiring leases with monotonically increasing `concurrency_version` fencing tokens stored atomically in the database. This prevents zombie workers from committing stale results and ensures exactly-one completion. No external distributed lock manager is required.
+Uses expiring leases with monotonically increasing `concurrency_version` fencing tokens stored atomically in the database. This prevents zombie workers from committing stale results within the idempotency store (and shared ACID transactions) without requiring an external distributed lock manager.
 
 ---
 
-### ADR-005 — PostgreSQL + Dapper as Reference Persistence
+### ADR-005 — PostgreSQL Pure ADO.NET as Reference Persistence
 **Status**: Accepted
 
-PostgreSQL with Dapper and raw parameterized SQL (`ON CONFLICT DO NOTHING`) is selected as the reference storage provider for its strong atomicity guarantees, Native AOT compatibility with Npgsql 10+, and lack of ORM overhead. All other providers follow the same pattern.
+PostgreSQL with Pure ADO.NET and raw parameterized SQL (`ON CONFLICT DO NOTHING`) over `NpgsqlDataSource` is selected as the reference storage provider for its strong atomicity guarantees, Native AOT compatibility with Npgsql 10+, and zero micro-ORM reflection overhead. All other relational providers follow the same Pure ADO.NET pattern.
 
 ---
 
 ### ADR-006 — Deterministic SHA-256 Fingerprint Strategy
 **Status**: Accepted
 
-Request fingerprints are computed as canonical SHA-256 digests over all five canonical components:
-`Fingerprint = Hex(SHA-256(OperationName + ':' + Scope + ':' + TenantId + ':' + AuthenticatedSubject + ':' + PayloadBytes))`.
-This prevents silent financial corruption from key reuse with altered payloads, while being deterministic and allocation-efficient via `stackalloc` spans. The resulting hexadecimal string is **uppercase**.
+Request fingerprints are computed as canonical SHA-256 digests over all five length-prefixed components (`LP32(OperationName) || LP32(Scope) || LP32_Nullable(TenantId) || LP32_Nullable(AuthenticatedSubject) || LE32(PayloadLength) || PayloadBytes`).
+This prevents silent financial corruption, delimiter-injection collisions, and `null`-vs-empty ambiguity while staying allocation-efficient via `stackalloc` spans and `IncrementalHash`. The resulting hexadecimal string is **uppercase**.
 
 ---
 
@@ -103,21 +102,21 @@ In the Outbox + Idempotency pattern, domain writes, outbox message insertions, a
 ### ADR-009 — Mediator Pipeline Integration
 **Status**: Accepted
 
-`IdempotencyPipelineBehavior<TRequest, TResponse>` integrates with `EricksonLopez.Mediator` as a struct-based pipeline behavior. Commands implementing `IIdempotentRequest` (exposing `IdempotencyKey` and `TenantId`) are transparently guarded before handler execution. Note: fingerprint computation serializes `TRequest`, which involves a heap allocation.
+`IdempotencyPipelineBehavior<TRequest, TResponse>` integrates with `EricksonLopez.Mediator` as a **Scoped `sealed class`** pipeline behavior (`where TRequest : notnull`) using zero-allocation `where TNext : struct, INext<TResponse>` Mediator continuations. Commands implementing `IIdempotentRequest` (exposing `IdempotencyKey` and `TenantId`) are transparently guarded before handler execution. Note: fingerprint computation serializes `TRequest`, which involves a heap allocation.
 
 ---
 
 ### ADR-010 — Native AOT & Source Generators Strategy
 **Status**: Accepted
 
-All JSON serialization uses `System.Text.Json` source generators (`IdempotencyJsonContext`) to eliminate runtime reflection. The `IsAotCompatible=true` and `EnableTrimAnalyzer=true` MSBuild properties enforce trimming safety at compile time across all packages.
+All internal JSON serialization uses `System.Text.Json` source generators (`IdempotencyJsonContext` and `RedisIdempotencyJsonContext`) to eliminate runtime reflection. The `IsAotCompatible=true` and `EnableTrimAnalyzer=true` MSBuild properties enforce trimming safety at compile time across 12 of 13 packages (`EricksonLopez.Idempotency.Oracle` is explicitly `IsAotCompatible=false` due to upstream ODP.NET reflection).
 
 ---
 
 ### ADR-011 — Transactional Store Participation Design
 **Status**: Accepted
 
-Introduces `ITransactionalIdempotencyStore` as a secondary interface extending `IIdempotencyStore`, providing overloads that accept `IDbConnection?` and `IDbTransaction?`. Implemented by PostgreSQL and SQL Server providers. `InMemoryIdempotencyStore` treats these parameters as no-ops.
+Introduces `ITransactionalIdempotencyStore` as a secondary interface extending `IIdempotencyStore`, providing overloads that accept a required open `IDbConnection` and optional `IDbTransaction?`. Implemented by all 6 relational providers (`PostgreSql`, `SqlServer`, `MySql`, `MariaDb`, `Oracle`, and `Sqlite`). `InMemoryIdempotencyStore` and `RedisIdempotencyStore` implement `IIdempotencyStore` only.
 
 See the full [ADR-011 document](adr-011-transactional-store-participation.md) for the detailed option analysis and implementation record.
 
@@ -137,17 +136,17 @@ See the full [ADR-011 document](adr-011-transactional-store-participation.md) fo
 
 ---
 
-### ADR-014 — No Downlevel Framework Targeting
+### ADR-014 — Pure .NET 10 LTS Target Framework Policy (`net10.0`)
 **Status**: Accepted (Permanent Policy)
 
-The library targets `net8.0;net9.0;net10.0` only. No `.NET Standard 2.0`, `.NET 6`, or `.NET 7` support. This enables clean use of C# 13 features, `Span<T>` allocations, `[LoggerMessage]`, and .NET 10 Native AOT without `#if` preprocessor pollution.
+The library targets pure `.NET 10 LTS` (`net10.0`) exclusively across all published packages, rejecting `.NET Standard 2.0` and down-level multi-targeting. This enables clean use of C# 14 features, `System.Threading.Lock`, `Span<T>` allocations, `[LoggerMessage]`, and .NET 10 Native AOT without `#if` preprocessor pollution.
 
 ---
 
 ### ADR-015 — No External Distributed Lock in Core
 **Status**: Rejected (Permanent)
 
-Fencing tokens with database CAS operations (`MERGE WITH (HOLDLOCK)`, `ON CONFLICT`) provide provable correctness without external distributed lock managers (e.g., `RedLock`). Adding an external lock dependency would increase complexity and reduce portability.
+Fencing tokens with database CAS operations (`ON CONFLICT DO NOTHING`, `UPDLOCK, HOLDLOCK`, `INSERT INTO` + unique-violation catch `1062`/`ORA-00001`/`1555,2067,19` + CAS `UPDATE`, and atomic Lua scripts) provide provable fencing correctness without external distributed lock managers (e.g., `RedLock`). Adding an external lock dependency would increase complexity and reduce portability.
 
 ---
 

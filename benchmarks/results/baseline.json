@@ -1,43 +1,43 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/BenchmarkDotNet/master/docs/guide/reports.md",
   "SchemaVersion": "1.0",
-  "GeneratedAt": "2026-09-08T00:00:00Z",
-  "Description": "Canonical zero-allocation and latency performance baseline for dotnet-idempotency",
-  "ZeroAllocPattern": "^(Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|Span|Stackalloc|TryFormat|.*_TState.*)",
+  "GeneratedAt": "2026-12-13T18:22:00Z",
+  "Description": "Empirical BenchmarkDotNet v0.15.8 (.NET 10.0.14 X64 RyuJIT) steady-state performance and heap baseline for dotnet-idempotency v3.0.0",
+  "ZeroAllocPattern": "^(ZeroAlloc|Span|Stackalloc|TryFormat)$",
   "Benchmarks": {
     "ComputeFingerprintSmall": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 1572.64,
+      "AllocatedBytes": 152,
       "ZeroAlloc": false
     },
     "ComputeFingerprintMedium": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 10547.16,
+      "AllocatedBytes": 152,
       "ZeroAlloc": false
     },
     "ComputeFingerprintLarge": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 147260.70,
+      "AllocatedBytes": 152,
       "ZeroAlloc": false
     },
     "CacheHitPath": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 1503.12,
+      "AllocatedBytes": 912,
       "ZeroAlloc": false
     },
     "CacheMissFirstExecution": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 4894.67,
+      "AllocatedBytes": 2683,
       "ZeroAlloc": false
     },
     "TryAcquireExistingCompletedKey": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 400.89,
+      "AllocatedBytes": 672,
       "ZeroAlloc": false
     },
     "AcquireAndCommitNewKey": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 3895.41,
+      "AllocatedBytes": 912,
       "ZeroAlloc": false
     }
   }

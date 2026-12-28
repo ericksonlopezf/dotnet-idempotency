@@ -1,7 +1,7 @@
 # ADR-008: Outbox Pattern Integration Flow
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ## Status
 Accepted

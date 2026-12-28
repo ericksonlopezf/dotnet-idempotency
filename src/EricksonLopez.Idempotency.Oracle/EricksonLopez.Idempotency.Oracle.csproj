@@ -2,21 +2,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>EricksonLopez.Idempotency.Oracle</RootNamespace>
     <AssemblyName>EricksonLopez.Idempotency.Oracle</AssemblyName>
-    <Description>Oracle Database storage provider for EricksonLopez.Idempotency using Dapper, Oracle.ManagedDataAccess.Core, and raw SQL.</Description>
-    <PackageTags>$(CommonPackageTags);oracle;odp-net;plsql;dapper;sql</PackageTags>
+    <Description>Oracle Database storage provider for EricksonLopez.Idempotency using pure ADO.NET, Oracle.ManagedDataAccess.Core, and raw SQL.</Description>
+    <PackageTags>$(CommonPackageTags);idempotency;oracle;odp-net;plsql;sql</PackageTags>
+    <!-- EX-AOT-PARTIAL: Oracle.ManagedDataAccess.Core relies on runtime reflection and is not Native AOT compatible. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EricksonLopez.Idempotency.Abstractions\EricksonLopez.Idempotency.Abstractions.csproj" />
-    <ProjectReference Include="..\EricksonLopez.Idempotency\EricksonLopez.Idempotency.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Dapper" />
+    <Compile Include="..\EricksonLopez.Idempotency\TransactionScopeHelper.cs" Link="Common\TransactionScopeHelper.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Oracle.ManagedDataAccess.Core" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
 

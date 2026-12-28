@@ -15,7 +15,7 @@ public static class IdempotencyOptionsAspNetCoreExtensions
     /// <param name="options">The idempotency options instance.</param>
     /// <param name="extractor">The delegate that resolves a <see cref="Guid"/> tenant identifier from the current <see cref="HttpContext"/>.</param>
     /// <returns>The same <see cref="IdempotencyOptions"/> instance for chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="extractor"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="extractor"/> is <see langword="null"/>.</exception>
     public static IdempotencyOptions UseTenantIdExtractor(
         this IdempotencyOptions options,
         Func<HttpContext, Guid> extractor)

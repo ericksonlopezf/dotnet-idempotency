@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Dapper;
 using EricksonLopez.Idempotency;
 using EricksonLopez.Idempotency.Sqlite;
 using Microsoft.Data.Sqlite;
@@ -17,7 +16,7 @@ namespace EricksonLopez.Idempotency.Sqlite.Tests;
 public sealed class SqliteUnitTests
 {
     [Fact]
-    public void SqliteScripts_ContainsValidTableAndIndexesDDL()
+    public void SqliteScripts_CreateTableScript_ContainsValidTableAndIndexesDdl()
     {
         var ddl = SqliteScripts.CreateTableScript;
 
@@ -39,7 +38,7 @@ public sealed class SqliteUnitTests
     }
 
     [Fact]
-    public void AddSqliteIdempotencyStore_ValidationsAndRegistration()
+    public void AddSqliteIdempotencyStore_OptionsAndGuards_ValidatesAndRegistersServices()
     {
         var actNullServices = () => SqliteServiceCollectionExtensions.AddSqliteIdempotencyStore(null!, "Data Source=test.db;");
         actNullServices.Should().Throw<ArgumentNullException>().WithParameterName("services");
@@ -160,6 +159,7 @@ public sealed class SqliteUnitTests
         var key = new IdempotencyKey("sqlite-key-null-defaults");
         var fingerprint = "fp-defaults";
         var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var retention = DateTimeOffset.UtcNow.AddDays(7).ToString("O", CultureInfo.InvariantCulture);
 
         // Manually insert completed record with NULL headers, body, status code
         using (var cmd = masterConnection.CreateCommand())
@@ -173,13 +173,14 @@ public sealed class SqliteUnitTests
                 VALUES (
                     'rec-1', @TenantId, 'orders', @Key, @Fingerprint, 2,
                     'owner-1', 1, NULL, NULL, NULL,
-                    @Now, @Now, @Now, @Now
+                    @Now, @Now, @Now, @Retention
                 );
                 """;
             cmd.Parameters.AddWithValue("@TenantId", tenantId.ToString());
             cmd.Parameters.AddWithValue("@Key", key.Value);
             cmd.Parameters.AddWithValue("@Fingerprint", fingerprint);
             cmd.Parameters.AddWithValue("@Now", now);
+            cmd.Parameters.AddWithValue("@Retention", retention);
             await cmd.ExecuteNonQueryAsync();
         }
 
@@ -447,7 +448,7 @@ public sealed class SqliteUnitTests
     }
 
     [Fact]
-    public async Task CleanupExpiredRecordsAsync_DeletesOnlyExpiredRecordsWithinBatchSize()
+    public async Task CleanupExpiredRecordsAsync_ExpiredAndActiveRows_DeletesOnlyExpiredWithinBatchSize()
     {
         var (connectionString, masterConnection) = await CreateTestDatabaseAsync();
         using var _ = masterConnection;
@@ -531,6 +532,46 @@ public sealed class SqliteUnitTests
         var claim = await store.TryAcquireAsync(tenantId, "orders", key, fingerprint, TimeSpan.FromMinutes(2), TimeSpan.FromDays(7));
         claim.Status.Should().Be(ClaimResultStatus.InFlightConflict);
         claim.ExistingFingerprint.Should().Be(fingerprint);
+    }
+
+    [Fact]
+    public void StealLeaseSql_StaleLeaseReacquire_IncrementsConcurrencyVersionAtomically()
+    {
+        var sql = SqliteIdempotencyStore.StealLeaseSqlText;
+        sql.Should().Contain("concurrency_version = concurrency_version + 1", "FINDING-MUT-001 & TEST-002: Fencing requires atomic version increment");
+    }
+
+    [Fact]
+    public void MarkFailedSql_StateTransition_ContainsStatusInFlightGuard()
+    {
+        var sql = SqliteIdempotencyStore.MarkFailedSqlText;
+        sql.Should().Contain("status = 1", "FINDING-TX-001: MarkFailed must never overwrite completed records");
+    }
+
+    [Fact]
+    public async Task FINDING_TX_001_MarkFailedAsync_DoesNotOverwriteCompletedRecord()
+    {
+        var (connectionString, masterConnection) = await CreateTestDatabaseAsync();
+        using var _ = masterConnection;
+        var store = new SqliteIdempotencyStore(connectionString);
+
+        var tenantId = Guid.NewGuid();
+        var key = new IdempotencyKey("k-completed-fail-guard");
+        var claim = await store.TryAcquireAsync(tenantId, "test", key, "fp-1", TimeSpan.FromMinutes(1), TimeSpan.FromDays(1));
+        claim.IsAcquired.Should().BeTrue();
+
+        var completed = await store.MarkCompletedAsync(
+            tenantId, "test", key, claim.OwnerToken!.Value, claim.ConcurrencyVersion!.Value,
+            200, new Dictionary<string, string[]>(), new byte[] { 1, 2, 3 }, TimeSpan.FromDays(1));
+        completed.Should().BeTrue();
+
+        // Attempting to mark as failed with the same token and version must return false due to status = 1 guard
+        var failed = await store.MarkFailedAsync(tenantId, "test", key, claim.OwnerToken!.Value, claim.ConcurrencyVersion!.Value);
+        failed.Should().BeFalse();
+
+        // Verify the record is still Completed
+        var replay = await store.TryAcquireAsync(tenantId, "test", key, "fp-1", TimeSpan.FromMinutes(1), TimeSpan.FromDays(1));
+        replay.Status.Should().Be(ClaimResultStatus.CompletedReplay);
     }
 
     private static async Task<(string ConnectionString, SqliteConnection MasterConnection)> CreateTestDatabaseAsync()

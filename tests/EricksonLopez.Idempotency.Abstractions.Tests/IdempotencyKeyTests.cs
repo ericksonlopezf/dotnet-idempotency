@@ -97,7 +97,7 @@ public sealed class IdempotencyKeyTests
     }
 
     [Fact]
-    public void EqualityAndHashCode_WorkDeterministically()
+    public void EqualityAndHashCode_SameAndDifferentValues_WorkDeterministically()
     {
         var key1 = new IdempotencyKey("same-key");
         var key2 = new IdempotencyKey("same-key");
@@ -119,7 +119,7 @@ public sealed class IdempotencyKeyTests
     }
 
     [Fact]
-    public void ComparisonOperators_WorkDeterministically()
+    public void ComparisonOperators_OrderedValues_WorkDeterministically()
     {
         var keyA = new IdempotencyKey("aaa");
         var keyB = new IdempotencyKey("bbb");
@@ -157,7 +157,7 @@ public sealed class IdempotencyKeyTests
     }
 
     [Fact]
-    public void Constructor_TrimsSurroundingWhitespace()
+    public void Constructor_WhitespacePaddedValue_TrimsSurroundingWhitespace()
     {
         var key = new IdempotencyKey("   padded-key   ");
         key.Value.Should().Be("padded-key");
@@ -181,7 +181,7 @@ public sealed class IdempotencyKeyTests
     }
 
     [Fact]
-    public void NewKey_GeneratesNonEmptyUniqueKey()
+    public void NewKey_WhenInvoked_GeneratesNonEmptyUniqueKey()
     {
         var key1 = IdempotencyKey.NewKey();
         var key2 = IdempotencyKey.NewKey();
@@ -230,7 +230,7 @@ public sealed class IdempotencyKeyTests
     }
 
     [Fact]
-    public void CompareToObject_WorksCorrectly()
+    public void CompareToObject_VariousInputs_WorksCorrectly()
     {
         var keyA = new IdempotencyKey("aaa");
         var keyB = new IdempotencyKey("bbb");

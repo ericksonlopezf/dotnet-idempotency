@@ -17,8 +17,8 @@ public interface IIdempotencyKeyProvider<in TContext>
     /// <param name="context">The execution context.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains the resolved
-    /// <see cref="IdempotencyKey"/>, or <see langword="null"/> if none was found.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains the resolved <see cref="IdempotencyKey"/>, or <see langword="null"/> if none was found.
     /// </returns>
     ValueTask<IdempotencyKey?> TryGetKeyAsync(TContext context, CancellationToken cancellationToken = default);
 }

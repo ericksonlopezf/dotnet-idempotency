@@ -1,7 +1,7 @@
 # EricksonLopez.Idempotency — Official Showcase Specification & Architectural Audit
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -9,7 +9,7 @@ Author: Erickson López (<ericksonlopezf@gmail.com>)
 
 This document establishes the official **Showcase Specification, Public API Inventory, and Architectural Audit** for `EricksonLopez.Idempotency` (`dotnet-idempotency`).
 
-The companion interactive project [`samples/Showcase/EricksonLopez.Idempotency.Showcase.csproj`](../samples/Showcase/EricksonLopez.Idempotency.Showcase.csproj) serves as the executable reference implementation of the library across 11 progressive levels (Levels 00 through 10).
+The companion interactive project [`samples/Showcase/EricksonLopez.Idempotency.Showcase.csproj`](../samples/Showcase/EricksonLopez.Idempotency.Showcase.csproj) serves as the executable reference implementation of the library across 12 progressive levels (Levels 00 through 11). For the exhaustive 9-column AST inventory and Archetype II functional map, see [docs/showcase/api-inventory.md](showcase/api-inventory.md) and [docs/showcase/functional-map.md](showcase/functional-map.md).
 
 ---
 
@@ -17,25 +17,25 @@ The companion interactive project [`samples/Showcase/EricksonLopez.Idempotency.S
 
 ```text
 Solution: EricksonLopez.Idempotency.slnx
-Platform: .NET 10.0 | C# 13 | Native AOT First | Multi-DB Persistence | OpenTelemetry
+Platform: .NET 10.0 LTS | C# 14 | Native AOT First | Multi-DB Persistence | OpenTelemetry
 
 Classification Matrix:
 ┌──────────────────────────────────────────────┬──────────────────────────────┬────────────────────────┐
 │ Project Name                                 │ Classification               │ Target Framework(s)    │
 ├──────────────────────────────────────────────┼──────────────────────────────┼────────────────────────┤
-│ EricksonLopez.Idempotency.Abstractions       │ Core Library (Pure Port/SPI) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency                    │ Core Library (Engine)        │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.Result             │ Core Library (Result Monad)  │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.Testing            │ Core Library (Test Doubles)  │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.AspNetCore         │ Infrastructure (Web Adapter) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.Mediator           │ Infrastructure (Pipeline)    │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.PostgreSql         │ Infrastructure (Storage SPI) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.SqlServer          │ Infrastructure (Storage SPI) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.MySql              │ Infrastructure (Storage SPI) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.MariaDb            │ Infrastructure (Storage SPI) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.Oracle             │ Infrastructure (Storage SPI) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.Sqlite             │ Infrastructure (Storage SPI) │ net8.0;net9.0;net10.0  │
-│ EricksonLopez.Idempotency.Redis              │ Infrastructure (Storage SPI) │ net8.0;net9.0;net10.0  │
+│ EricksonLopez.Idempotency.Abstractions       │ Core Library (Pure Port/SPI) │ net10.0                │
+│ EricksonLopez.Idempotency                    │ Core Library (Engine)        │ net10.0                │
+│ EricksonLopez.Idempotency.Result             │ Core Library (Result Monad)  │ net10.0                │
+│ EricksonLopez.Idempotency.Testing            │ Core Library (Test Doubles)  │ net10.0                │
+│ EricksonLopez.Idempotency.AspNetCore         │ Infrastructure (Web Adapter) │ net10.0                │
+│ EricksonLopez.Idempotency.Mediator           │ Infrastructure (Pipeline)    │ net10.0                │
+│ EricksonLopez.Idempotency.PostgreSql         │ Infrastructure (Storage SPI) │ net10.0                │
+│ EricksonLopez.Idempotency.SqlServer          │ Infrastructure (Storage SPI) │ net10.0                │
+│ EricksonLopez.Idempotency.MySql              │ Infrastructure (Storage SPI) │ net10.0                │
+│ EricksonLopez.Idempotency.MariaDb            │ Infrastructure (Storage SPI) │ net10.0                │
+│ EricksonLopez.Idempotency.Oracle             │ Infrastructure (Storage SPI) │ net10.0                │
+│ EricksonLopez.Idempotency.Sqlite             │ Infrastructure (Storage SPI) │ net10.0                │
+│ EricksonLopez.Idempotency.Redis              │ Infrastructure (Storage SPI) │ net10.0                │
 │ EricksonLopez.Idempotency.Showcase           │ Showcase & Reference Runtime │ net10.0                │
 │ EricksonLopez.Idempotency.ArchitectureTests  │ Tests (Clean Architecture)   │ net10.0                │
 │ EricksonLopez.Idempotency.AotSmokeTest       │ Tests (Native AOT Smoke)     │ net10.0                │
@@ -87,12 +87,12 @@ Classification Matrix:
 | `IdempotencyErrors` | `EricksonLopez.Idempotency.Result` | Functional domain error factories for `EricksonLopez.Result`. | `EricksonLopez.Result` | Basic | Level 4 |
 | `IdempotencyResultExtensions` | `EricksonLopez.Idempotency.Result` | Monadic extension methods converting errors to `Result<T>`. | `EricksonLopez.Result` | Basic | Level 4 |
 | `InMemoryIdempotencyStore` | `EricksonLopez.Idempotency.Testing` | Thread-safe in-memory store for unit and integration testing. | Abstractions | Intermediate | Levels 1-7 |
-| `PostgreSqlIdempotencyStore` | `EricksonLopez.Idempotency.PostgreSql` | PostgreSQL store with `ON CONFLICT DO NOTHING` and `ITransactionalIdempotencyStore`. | `Npgsql`, `Dapper` | Advanced | Level 9 |
-| `SqlServerIdempotencyStore` | `EricksonLopez.Idempotency.SqlServer` | SQL Server store with `IF NOT EXISTS (UPDLOCK, HOLDLOCK) INSERT` and `ITransactionalIdempotencyStore`. | `Microsoft.Data.SqlClient`, `Dapper` | Advanced | Level 9 |
-| `MySqlIdempotencyStore` | `EricksonLopez.Idempotency.MySql` | MySQL store using `INSERT IGNORE INTO` and `ITransactionalIdempotencyStore`. | `MySqlConnector`, `Dapper` | Advanced | Level 9 |
-| `MariaDbIdempotencyStore` | `EricksonLopez.Idempotency.MariaDb` | MariaDB store using `INSERT IGNORE INTO` and `ITransactionalIdempotencyStore`. | `MySqlConnector`, `Dapper` | Advanced | Level 9 |
-| `OracleIdempotencyStore` | `EricksonLopez.Idempotency.Oracle` | Oracle store using `MERGE INTO ... USING DUAL` and `ITransactionalIdempotencyStore`. | `Oracle.ManagedDataAccess.Core`, `Dapper` | Advanced | Level 9 |
-| `SqliteIdempotencyStore` | `EricksonLopez.Idempotency.Sqlite` | SQLite store using `INSERT OR IGNORE INTO`. | `Microsoft.Data.Sqlite`, `Dapper` | Advanced | Level 9 |
+| `PostgreSqlIdempotencyStore` | `EricksonLopez.Idempotency.PostgreSql` | PostgreSQL store with Pure ADO.NET, `ON CONFLICT DO NOTHING`, and `ITransactionalIdempotencyStore`. | `Npgsql` | Advanced | Level 9 |
+| `SqlServerIdempotencyStore` | `EricksonLopez.Idempotency.SqlServer` | SQL Server store with Pure ADO.NET, `IF NOT EXISTS (UPDLOCK, HOLDLOCK) INSERT`, and `ITransactionalIdempotencyStore`. | `Microsoft.Data.SqlClient` | Advanced | Level 9 |
+| `MySqlIdempotencyStore` | `EricksonLopez.Idempotency.MySql` | MySQL store using Pure ADO.NET, `INSERT INTO` (`1062` catch) + CAS `UPDATE`, and `ITransactionalIdempotencyStore`. | `MySqlConnector` | Advanced | Level 9 |
+| `MariaDbIdempotencyStore` | `EricksonLopez.Idempotency.MariaDb` | MariaDB store using Pure ADO.NET, native `UUID`, `INSERT INTO` (`1062` catch) + CAS `UPDATE`, and `ITransactionalIdempotencyStore`. | `MySqlConnector` | Advanced | Level 9 |
+| `OracleIdempotencyStore` | `EricksonLopez.Idempotency.Oracle` | Oracle store using Pure ADO.NET, `INSERT INTO` (`ORA-00001` catch) + CAS `UPDATE`, and `ITransactionalIdempotencyStore`. | `Oracle.ManagedDataAccess.Core` | Advanced | Level 9 |
+| `SqliteIdempotencyStore` | `EricksonLopez.Idempotency.Sqlite` | SQLite store using Pure ADO.NET, `INSERT INTO` (`1555`/`2067`/`19` catch) + CAS `UPDATE`, and `ITransactionalIdempotencyStore`. | `Microsoft.Data.Sqlite` | Advanced | Level 9 |
 | `RedisIdempotencyStore` | `EricksonLopez.Idempotency.Redis` | Cloud-native Redis store using atomic Lua scripts. | `StackExchange.Redis` | Advanced | Level 9 |
 | `RedisIdempotencyOptions` | `EricksonLopez.Idempotency.Redis` | Configuration for Redis key prefix and database index. | None | Basic | Level 9 |
 
@@ -102,26 +102,26 @@ Classification Matrix:
 
 ```mermaid
 flowchart TD
-    Req[Incoming Request with Idempotency-Key] --> Fp[Compute SHA-256 Fingerprint]
-    Fp --> Claim[TryAcquireAsync on IIdempotencyStore]
-    
-    Claim -->|Status: AcquiredNew| Exec[Execute Business Handler]
-    Claim -->|Status: AcquiredStale| Exec
-    Claim -->|Status: InFlightConflict| Err409[Return 409 Conflict with Retry-After]
-    Claim -->|Status: FingerprintMismatch| ErrTamper[Return 409 Conflict Payload Mismatch]
-    Claim -->|Status: CompletedReplay| Replay[Deserialize Cached Body & Headers -> Return Replay]
-    
-    Exec -->|Handler Succeeded (2xx)| MarkDone[MarkCompletedAsync with Fencing Token]
-    Exec -->|Handler Threw / Failed| MarkFail[MarkFailedAsync -> Release Lease]
-    
-    MarkDone --> Resp[Return Fresh Response to Client]
+    Req["Incoming Request with Idempotency-Key"] --> Fp["Compute SHA-256 Fingerprint"]
+    Fp --> Claim["TryAcquireAsync on IIdempotencyStore"]
+
+    Claim -->|"Status: AcquiredNew"| Exec["Execute Business Handler"]
+    Claim -->|"Status: AcquiredStale"| Exec
+    Claim -->|"Status: InFlightConflict"| Err409["Return 409 Conflict with Retry-After"]
+    Claim -->|"Status: FingerprintMismatch"| ErrTamper["Return 409 Conflict Payload Mismatch"]
+    Claim -->|"Status: CompletedReplay"| Replay["Deserialize Cached Body and Headers -> Return Replay"]
+
+    Exec -->|"Handler Succeeded (2xx)"| MarkDone["MarkCompletedAsync with Fencing Token"]
+    Exec -->|"Handler Threw / Failed"| MarkFail["MarkFailedAsync -> Release Lease"]
+
+    MarkDone --> Resp["Return Fresh Response to Client"]
 ```
 
 ---
 
-## 5. Phase 3: Progressive Showcase Suite (Levels 00 to 10)
+## 5. Phase 3: Progressive Showcase Suite (Levels 00 to 11)
 
-The [`samples/Showcase/`](../samples/Showcase/) project provides 11 progressive, interactive levels documented in detail:
+The [`samples/Showcase/`](../samples/Showcase/) project provides 12 progressive, interactive levels documented in detail:
 
 | Level | Title | Documentation Guide | Objectives & Concepts Demonstrated |
 |---|---|---|---|
@@ -136,6 +136,7 @@ The [`samples/Showcase/`](../samples/Showcase/) project provides 11 progressive,
 | **Level 08** | **Customization & Policies** | [level-08-customization.md](showcase/level-08-customization.md) | Implementing custom `IIdempotencyPolicy`, `IIdempotencySerializer`, and `IIdempotencyFingerprintGenerator`. |
 | **Level 09** | **Multi-DB Storage Adapters** | [level-09-persistence-extensions.md](showcase/level-09-persistence-extensions.md) | Persistence across PostgreSQL, SQL Server, MySQL, MariaDB, SQLite, Oracle, and Redis. |
 | **Level 10** | **Enterprise Architecture** | [level-10-enterprise-architecture.md](showcase/level-10-enterprise-architecture.md) | ASP.NET Core Minimal API route filtering, Controller Middleware, Cleanup Service, and OpenTelemetry. |
+| **Level 11** | **API Coverage Gate** | [level-11-api-coverage-gate.md](showcase/level-11-api-coverage-gate.md) | Comprehensive AST & semantic coverage gate: Native AOT `JsonSerializerContext`, `ResultJsonTypeInfoResolver`, `MemoryFallbackCache`, PostgreSQL RLS context, and live SQLite execution. |
 
 ---
 
@@ -189,6 +190,6 @@ await tx.CommitAsync(ct);
 ✔ 100% of public APIs in Core & Infrastructure covered in Showcase Levels.
 ✔ 0 fictional or unreleased APIs simulated.
 ✔ 0 compilation errors (Compiles cleanly with 0 warnings, 0 errors).
-✔ Full runtime execution verified with exit code 0 across all 11 levels (00–10).
+✔ Full runtime execution verified with exit code 0 across all 12 levels (00–11).
 ✔ Dual verification: Unit / Integration / Architecture Tests (15 projects) + Showcase Runtime.
 ```

@@ -1,7 +1,7 @@
 # Integration with Database Transactions (Outbox + Idempotency)
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -76,6 +76,11 @@ public async Task<OrderResult> ExecuteTransactionalOrderAsync(
         tenantId, "orders", key, fingerprint,
         TimeSpan.FromSeconds(30), TimeSpan.FromDays(7), cancellationToken);
 
+    if (claim.Status == ClaimResultStatus.FingerprintMismatch)
+    {
+        throw new IdempotencyFingerprintMismatchException(key.Value, claim.ExistingFingerprint ?? string.Empty, fingerprint);
+    }
+
     if (claim.IsReplay && claim.CachedResponse is not null)
     {
         return _serializer.Deserialize<OrderResult>(claim.CachedResponse.Body)!;
@@ -83,7 +88,7 @@ public async Task<OrderResult> ExecuteTransactionalOrderAsync(
 
     if (!claim.IsAcquired)
     {
-        throw new IdempotencyConflictException(key);
+        throw new IdempotencyConflictException(key.Value);
     }
 
     // Step 2: Open a SHARED connection and begin transaction
@@ -105,13 +110,19 @@ public async Task<OrderResult> ExecuteTransactionalOrderAsync(
         // Idempotency MarkCompleted — SAME connection + transaction (atomic with domain op)
         if (_store is ITransactionalIdempotencyStore txStore)
         {
-            await txStore.MarkCompletedAsync(
+            var marked = await txStore.MarkCompletedAsync(
                 tenantId, "orders", key,
                 claim.OwnerToken!.Value, claim.ConcurrencyVersion!.Value,
                 200, new Dictionary<string, string[]>(), serialized,
                 TimeSpan.FromDays(7),
                 conn, tx,  // <-- shared transaction
                 cancellationToken);
+
+            if (!marked)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                throw new IdempotencyLeaseExpiredException(key.Value);
+            }
         }
 
         // All three operations committed atomically
@@ -146,7 +157,7 @@ public async Task<OrderResult> ExecuteTransactionalOrderAsync(
 | `SqlServerIdempotencyStore` | ✅ Yes | Uses `SqlConnection`/`SqlTransaction`. Guarded against `SET XACT_ABORT ON` transaction death via `UPDLOCK, HOLDLOCK` probe |
 | `MySqlIdempotencyStore` | ✅ Yes | Uses `MySqlConnection`/`MySqlTransaction` via `MySqlDataSource` |
 | `MariaDbIdempotencyStore` | ✅ Yes | Uses `MySqlConnection`/`MySqlTransaction` via `MySqlDataSource` |
-| `SqliteIdempotencyStore` | ❌ No | Standard `IIdempotencyStore` only |
+| `SqliteIdempotencyStore` | ✅ Yes | Uses `SqliteConnection`/`SqliteTransaction` via `Microsoft.Data.Sqlite` |
 | `OracleIdempotencyStore` | ✅ Yes | Uses `OracleConnection`/`OracleTransaction` via ODP.NET Core |
 | `RedisIdempotencyStore` | ❌ No | No DB transactions; Redis uses Lua atomic scripts |
 | `InMemoryIdempotencyStore` | ❌ No | In-process state; no DB transactions |

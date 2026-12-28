@@ -1,5 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -10,7 +12,7 @@ namespace EricksonLopez.Idempotency;
 /// </summary>
 public sealed class IdempotencyFingerprintHasher : IIdempotencyFingerprintGenerator
 {
-    private static readonly byte[] _colonSeparator = [(byte)':'];
+    private const int StackAllocThresholdBytes = 1024;
 
     /// <summary>
     /// Computes a deterministic hexadecimal SHA-256 fingerprint from the canonical components of an operation.
@@ -28,34 +30,63 @@ public sealed class IdempotencyFingerprintHasher : IIdempotencyFingerprintGenera
         string? authenticatedSubject,
         ReadOnlySpan<byte> payloadBytes)
     {
-        using var incrementalHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var opByteCount = operationName is null ? 0 : Encoding.UTF8.GetByteCount(operationName);
+        var scopeByteCount = scope is null ? 0 : Encoding.UTF8.GetByteCount(scope);
+        var tenantByteCount = tenantId is null ? 0 : Encoding.UTF8.GetByteCount(tenantId);
+        var subjectByteCount = authenticatedSubject is null ? 0 : Encoding.UTF8.GetByteCount(authenticatedSubject);
 
-        Span<byte> tempBuffer = stackalloc byte[256];
+        var totalBytes = checked(
+            (5 * sizeof(int)) +
+            opByteCount +
+            scopeByteCount +
+            tenantByteCount +
+            subjectByteCount +
+            payloadBytes.Length);
 
-        AppendUtf8String(incrementalHash, operationName, tempBuffer);
-        incrementalHash.AppendData(_colonSeparator);
+        Span<byte> hashOutput = stackalloc byte[SHA256.HashSizeInBytes];
 
-        AppendUtf8String(incrementalHash, scope, tempBuffer);
-        incrementalHash.AppendData(_colonSeparator);
-
-        AppendUtf8String(incrementalHash, tenantId, tempBuffer);
-        incrementalHash.AppendData(_colonSeparator);
-
-        if (!string.IsNullOrEmpty(authenticatedSubject))
+        if (totalBytes <= StackAllocThresholdBytes)
         {
-            AppendUtf8String(incrementalHash, authenticatedSubject, tempBuffer);
-        }
-        incrementalHash.AppendData(_colonSeparator);
+            Span<byte> buffer = stackalloc byte[totalBytes];
+            WriteCanonicalFrame(
+                buffer,
+                operationName,
+                opByteCount,
+                scope,
+                scopeByteCount,
+                tenantId,
+                tenantByteCount,
+                authenticatedSubject,
+                subjectByteCount,
+                payloadBytes);
 
-        if (!payloadBytes.IsEmpty)
+            SHA256.HashData(buffer, hashOutput);
+            return Convert.ToHexString(hashOutput);
+        }
+
+        var rented = ArrayPool<byte>.Shared.Rent(totalBytes);
+        try
         {
-            incrementalHash.AppendData(payloadBytes);
+            var span = rented.AsSpan(0, totalBytes);
+            WriteCanonicalFrame(
+                span,
+                operationName,
+                opByteCount,
+                scope,
+                scopeByteCount,
+                tenantId,
+                tenantByteCount,
+                authenticatedSubject,
+                subjectByteCount,
+                payloadBytes);
+
+            SHA256.HashData(span, hashOutput);
+            return Convert.ToHexString(hashOutput);
         }
-
-        Span<byte> hashOutput = stackalloc byte[32];
-        incrementalHash.GetHashAndReset(hashOutput);
-
-        return Convert.ToHexString(hashOutput);
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     /// <inheritdoc />
@@ -64,21 +95,50 @@ public sealed class IdempotencyFingerprintHasher : IIdempotencyFingerprintGenera
         string scope,
         string tenantId,
         string? authenticatedSubject,
+        ReadOnlySpan<byte> payloadBytes) =>
+        Compute(operationName, scope, tenantId, authenticatedSubject, payloadBytes);
+
+    private static void WriteCanonicalFrame(
+        Span<byte> destination,
+        string? operationName,
+        int opByteCount,
+        string? scope,
+        int scopeByteCount,
+        string? tenantId,
+        int tenantByteCount,
+        string? authenticatedSubject,
+        int subjectByteCount,
         ReadOnlySpan<byte> payloadBytes)
     {
-        return Compute(operationName, scope, tenantId, authenticatedSubject, payloadBytes);
+        var offset = 0;
+        offset += WriteLengthPrefixedString(destination[offset..], operationName, opByteCount);
+        offset += WriteLengthPrefixedString(destination[offset..], scope, scopeByteCount);
+        offset += WriteLengthPrefixedString(destination[offset..], tenantId, tenantByteCount);
+        offset += WriteLengthPrefixedString(destination[offset..], authenticatedSubject, subjectByteCount);
+
+        BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(offset, sizeof(int)), payloadBytes.Length);
+        offset += sizeof(int);
+
+        if (!payloadBytes.IsEmpty)
+        {
+            payloadBytes.CopyTo(destination[offset..]);
+        }
     }
 
-    private static void AppendUtf8String(IncrementalHash hash, string value, Span<byte> tempBuffer)
+    private static int WriteLengthPrefixedString(Span<byte> destination, string? value, int byteCount)
     {
-        if (Encoding.UTF8.TryGetBytes(value, tempBuffer, out var written))
+        if (value is null)
         {
-            hash.AppendData(tempBuffer[..written]);
+            BinaryPrimitives.WriteInt32LittleEndian(destination[..sizeof(int)], -1);
+            return sizeof(int);
         }
-        else
+
+        BinaryPrimitives.WriteInt32LittleEndian(destination[..sizeof(int)], byteCount);
+        if (byteCount > 0)
         {
-            var heapBuffer = Encoding.UTF8.GetBytes(value);
-            hash.AppendData(heapBuffer);
+            Encoding.UTF8.GetBytes(value.AsSpan(), destination.Slice(sizeof(int), byteCount));
         }
+
+        return sizeof(int) + byteCount;
     }
 }

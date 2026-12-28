@@ -19,7 +19,7 @@ namespace EricksonLopez.Idempotency.PostgreSql.Tests;
 public sealed class PostgreSqlUnitTests
 {
     [Fact]
-    public void PostgreSqlScripts_ContainsValidTableAndIndexesDDL()
+    public void PostgreSqlScripts_CreateTableScript_ContainsValidTableAndIndexesDdl()
     {
         var ddl = PostgreSqlScripts.CreateTableScript;
 
@@ -38,13 +38,13 @@ public sealed class PostgreSqlUnitTests
     }
 
     [Fact]
-    public void AddPostgreSqlIdempotencyStore_ValidationsAndRegistration()
+    public void AddPostgreSqlIdempotencyStore_OptionsAndGuards_ValidatesAndRegistersServices()
     {
         var actNullServices = () => PostgreSqlServiceCollectionExtensions.AddPostgreSqlIdempotencyStore(null!);
         actNullServices.Should().Throw<ArgumentNullException>().WithParameterName("services");
 
         var services = new ServiceCollection();
-        var dataSource = NpgsqlDataSource.Create("Host=localhost;Database=test;Username=postgres;Password=postgres");
+        var dataSource = NpgsqlDataSource.Create("Host=0.0.0.0;Port=1;Database=test;Username=postgres;Password=postgres;Timeout=1");
         services.AddSingleton(dataSource);
 
         var result = services.AddPostgreSqlIdempotencyStore();
@@ -61,9 +61,9 @@ public sealed class PostgreSqlUnitTests
     }
 
     [Fact]
-    public async Task PublicFacadeMethods_DelegateToDataSource()
+    public async Task PublicFacadeMethods_DataSourceStore_DelegateToDataSource()
     {
-        var dataSource = NpgsqlDataSource.Create("Host=localhost;Database=test;Username=postgres;Password=postgres");
+        var dataSource = NpgsqlDataSource.Create("Host=0.0.0.0;Port=1;Database=test;Username=postgres;Password=postgres;Timeout=1");
         var store = new PostgreSqlIdempotencyStore(dataSource);
 
         var tenantId = Guid.NewGuid();
@@ -236,25 +236,13 @@ public sealed class PostgreSqlUnitTests
     [Fact]
     public async Task TryAcquireCoreAsync_WhenProcessingWithActiveLease_ReturnsInFlightConflict()
     {
-        DateTimeOffset capturedNow = default;
+        var boundaryNow = DateTimeOffset.UtcNow;
+        var row = CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: boundaryNow);
+        row["ServerUtcNow"] = boundaryNow;
 
         using var connection = new TestDbConnection(
-            onExecuteNonQuery: cmd =>
-            {
-                if (cmd.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
-                {
-                    foreach (IDataParameter p in cmd.Parameters)
-                    {
-                        if (p.ParameterName == "@Now" || p.ParameterName == "Now")
-                        {
-                            capturedNow = (DateTimeOffset)p.Value!;
-                        }
-                    }
-                    return 0;
-                }
-                return 0;
-            },
-            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: capturedNow) }),
+            onExecuteNonQuery: _ => 0,
+            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { row }),
             onExecuteScalar: _ => 99); // If short-circuit fails, scalar 99 produces AcquiredStale and fails test
 
         var tenantId = Guid.NewGuid();
@@ -337,7 +325,7 @@ public sealed class PostgreSqlUnitTests
     [Fact]
     public async Task MarkCompletedAsync_TransactionalOverload_ExecutesOnConnection()
     {
-        var dataSource = NpgsqlDataSource.Create("Host=localhost;Database=test;Username=postgres;Password=postgres");
+        var dataSource = NpgsqlDataSource.Create("Host=0.0.0.0;Port=1;Database=test;Username=postgres;Password=postgres;Timeout=1");
         var store = new PostgreSqlIdempotencyStore(dataSource);
 
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 1);
@@ -383,7 +371,7 @@ public sealed class PostgreSqlUnitTests
     [Fact]
     public async Task MarkFailedAsync_TransactionalOverload_ExecutesOnConnection()
     {
-        var dataSource = NpgsqlDataSource.Create("Host=localhost;Database=test;Username=postgres;Password=postgres");
+        var dataSource = NpgsqlDataSource.Create("Host=0.0.0.0;Port=1;Database=test;Username=postgres;Password=postgres;Timeout=1");
         var store = new PostgreSqlIdempotencyStore(dataSource);
 
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 1);
@@ -418,7 +406,7 @@ public sealed class PostgreSqlUnitTests
     }
 
     [Fact]
-    public async Task CleanupExpiredRecordsCoreAsync_ExecutesAndReturnsAffectedRows()
+    public async Task CleanupExpiredRecordsCoreAsync_ExpiredRows_ExecutesAndReturnsAffectedRows()
     {
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 5);
         var count = await PostgreSqlIdempotencyStore.CleanupExpiredRecordsCoreAsync(
@@ -487,6 +475,20 @@ public sealed class PostgreSqlUnitTests
             ["RetentionExpiresAtUtc"] = DateTimeOffset.UtcNow.AddDays(7)
         };
     }
+
+    [Fact]
+    public void StealLeaseSql_StaleLeaseReacquire_IncrementsConcurrencyVersionAtomically()
+    {
+        var sql = PostgreSqlIdempotencyStore.StealLeaseSqlText;
+        sql.Should().Contain("concurrency_version = concurrency_version + 1", "FINDING-MUT-001 & TEST-002: Fencing requires atomic version increment");
+    }
+
+    [Fact]
+    public void MarkFailedSql_StateTransition_ContainsStatusInFlightGuard()
+    {
+        var sql = PostgreSqlIdempotencyStore.MarkFailedSqlText;
+        sql.Should().Contain("status = 1", "FINDING-TX-001: MarkFailed must never overwrite completed records");
+    }
 }
 
 internal sealed class TestDbConnection : DbConnection
@@ -494,6 +496,9 @@ internal sealed class TestDbConnection : DbConnection
     private readonly Func<TestDbCommand, int> _onExecuteNonQuery;
     private readonly Func<TestDbCommand, object?> _onExecuteScalar;
     private readonly Func<TestDbCommand, DbDataReader> _onExecuteReader;
+
+    public List<TestDbCommand> ExecutedCommands { get; } = new();
+    public List<TestDbTransaction> BegunTransactions { get; } = new();
 
     public TestDbConnection(
         Func<TestDbCommand, int>? onExecuteNonQuery = null,
@@ -505,7 +510,13 @@ internal sealed class TestDbConnection : DbConnection
         _onExecuteReader = onExecuteReader ?? (_ => new TestDbDataReader(new List<Dictionary<string, object?>>()));
     }
 
-    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new TestDbTransaction(this);
+    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
+    {
+        var tx = new TestDbTransaction(this, isolationLevel);
+        BegunTransactions.Add(tx);
+        return tx;
+    }
+
     public override void ChangeDatabase(string databaseName) { }
     public override void Close() { }
     public override void Open() { }
@@ -515,7 +526,28 @@ internal sealed class TestDbConnection : DbConnection
     public override ConnectionState State => ConnectionState.Open;
     public override string ServerVersion => "1.0";
     public override string DataSource => "test";
-    protected override DbCommand CreateDbCommand() => new TestDbCommand(_onExecuteNonQuery, _onExecuteScalar, _onExecuteReader);
+
+    protected override DbCommand CreateDbCommand()
+    {
+        var cmd = new TestDbCommand(
+            c =>
+            {
+                ExecutedCommands.Add(c);
+                return _onExecuteNonQuery(c);
+            },
+            c =>
+            {
+                ExecutedCommands.Add(c);
+                return _onExecuteScalar(c);
+            },
+            c =>
+            {
+                ExecutedCommands.Add(c);
+                return _onExecuteReader(c);
+            });
+        cmd.Connection = this;
+        return cmd;
+    }
 }
 
 internal sealed class TestDbCommand : DbCommand
@@ -534,6 +566,7 @@ internal sealed class TestDbCommand : DbCommand
         _onExecuteReader = onExecuteReader;
     }
 
+    public DbTransaction? AssignedTransaction => DbTransaction;
     public override void Cancel() { }
     public override int ExecuteNonQuery() => _onExecuteNonQuery(this);
     public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken) => Task.FromResult(_onExecuteNonQuery(this));
@@ -557,10 +590,45 @@ internal sealed class TestDbCommand : DbCommand
 internal sealed class TestDbTransaction : DbTransaction
 {
     private readonly DbConnection _connection;
-    public TestDbTransaction(DbConnection connection) => _connection = connection;
-    public override void Commit() { }
-    public override void Rollback() { }
-    public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+    private readonly IsolationLevel _isolationLevel;
+
+    public bool IsCommitted { get; private set; }
+    public bool IsRolledBack { get; private set; }
+    public bool IsDisposed { get; private set; }
+
+    public TestDbTransaction(DbConnection connection, IsolationLevel isolationLevel = IsolationLevel.ReadCommitted)
+    {
+        _connection = connection;
+        _isolationLevel = isolationLevel;
+    }
+
+    public override void Commit() => IsCommitted = true;
+    public override Task CommitAsync(CancellationToken cancellationToken = default)
+    {
+        IsCommitted = true;
+        return Task.CompletedTask;
+    }
+
+    public override void Rollback() => IsRolledBack = true;
+    public override Task RollbackAsync(CancellationToken cancellationToken = default)
+    {
+        IsRolledBack = true;
+        return Task.CompletedTask;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        IsDisposed = true;
+        base.Dispose(disposing);
+    }
+
+    public override ValueTask DisposeAsync()
+    {
+        IsDisposed = true;
+        return base.DisposeAsync();
+    }
+
+    public override IsolationLevel IsolationLevel => _isolationLevel;
     protected override DbConnection? DbConnection => _connection;
 }
 

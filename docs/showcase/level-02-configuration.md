@@ -1,7 +1,7 @@
 # Level 02: Complete Configuration & Options
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -18,6 +18,7 @@ Use `services.AddIdempotencyCore(...)` to register the core engine services in y
 ```csharp
 using System;
 using EricksonLopez.Idempotency;
+using EricksonLopez.Idempotency.AspNetCore;
 using Microsoft.Extensions.DependencyInjection;
 
 var services = new ServiceCollection();
@@ -47,16 +48,22 @@ services.AddIdempotencyCore(options =>
     // When false, 4xx and 5xx responses are also cached and replayed.
     options.CacheOnlySuccessResponses = true;
 
-    // Custom TenantId extraction delegate
-    options.TenantIdExtractor = context =>
+    // Custom TenantId extraction delegate (prioritize authenticated JWT claim over verified context; never trust raw unauthenticated headers)
+    options.UseTenantIdExtractor(httpContext =>
     {
-        if (context.Request.Headers.TryGetValue("X-Tenant-ID", out var tenantHeader) &&
-            Guid.TryParse(tenantHeader.ToString(), out var tenantGuid))
+        var claim = httpContext.User.FindFirst("tenant_id")?.Value;
+        if (claim is not null && Guid.TryParse(claim, out var tenantGuid))
         {
             return tenantGuid;
         }
+
+        if (httpContext.Items.TryGetValue("TenantId", out var item) && item is Guid verifiedTenantGuid)
+        {
+            return verifiedTenantGuid;
+        }
+
         return Guid.Empty;
-    };
+    });
 });
 
 // 2. Register Periodic Background TTL Cleanup Service
@@ -83,7 +90,8 @@ services.AddIdempotencyCleanupService(cleanup =>
 | `RequireIdempotencyKey` | `bool` | `false` | When `true`, requests missing the key header receive HTTP 400 Bad Request. |
 | `StoreResponseBody` | `bool` | `true` | When `true`, serialized response bodies are persisted for full replay. |
 | `CacheOnlySuccessResponses` | `bool` | `true` | When `true`, error status codes (4xx, 5xx) are not cached, allowing safe immediate client retry. |
-| `TenantIdExtractor` | `Func<HttpContext, Guid>?` | `null` (auto-detect) | Custom delegate to resolve tenant identifier from HTTP request headers or JWT claims. |
+| `AllowEmptyTenant` | `bool` | `false` | Secure-by-default: rejects unresolved `Guid.Empty` tenants with HTTP `401 Unauthorized` unless explicitly set to `true` for single-tenant apps. |
+| `TenantIdExtractor` | `Func<object, Guid>?` | `null` (auto-detect) | Custom delegate (configured via `UseTenantIdExtractor` in ASP.NET Core) to resolve tenant identifier from authenticated JWT claims or verified tenancy context. |
 
 ---
 

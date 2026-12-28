@@ -1,13 +1,13 @@
 # Level 04: Advanced Ecosystem Integration (Result, Mediator & Outbox)
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
 ## 1. Overview
 
-Level 04 demonstrates how `EricksonLopez.Idempotency` seamlessly integrates with Clean Architecture building blocks:
+Level 04 demonstrates how `EricksonLopez.Idempotency` composes with Clean Architecture building blocks:
 - **`EricksonLopez.Result`**: Functional error modeling for Railway-Oriented Programming.
 - **`EricksonLopez.Mediator`**: Zero-allocation pipeline behavior guarding command handlers.
 - **`ITransactionalIdempotencyStore`**: Transactional participation for the Outbox + Idempotency pattern.
@@ -32,7 +32,7 @@ Error mismatchError = IdempotencyErrors.FingerprintMismatch("TX-001");
 
 // 3. Fencing token / lease expiration error
 Error leaseLostError = IdempotencyErrors.LeaseLost("TX-001");
-// Code: "Idempotency.LeaseLost", Type: ErrorType.Conflict
+// Code: "Idempotency.LeaseLost", Type: ErrorType.Failure
 ```
 
 ---
@@ -47,7 +47,13 @@ using EricksonLopez.Idempotency;
 using EricksonLopez.Idempotency.Mediator;
 using EricksonLopez.Mediator;
 
-// 1. Mark command as idempotent
+// 1. Register pipeline behavior in DI
+services.AddMediator(cfg =>
+{
+    cfg.AddOpenBehavior(typeof(IdempotencyPipelineBehavior<,>));
+});
+
+// 2. Mark command as idempotent
 public sealed record TransferFundsCommand(string FromAccount, string ToAccount, decimal Amount, string Key) 
     : IIdempotentRequest, IRequest<TransferFundsResult>
 {
@@ -58,12 +64,6 @@ public sealed record TransferFundsCommand(string FromAccount, string ToAccount, 
 }
 
 public sealed record TransferFundsResult(string TransactionId, decimal Amount);
-
-// 2. Register pipeline behavior in DI
-services.AddMediator(cfg =>
-{
-    cfg.AddOpenBehavior(typeof(IdempotencyPipelineBehavior<,>));
-});
 ```
 
 ---
@@ -87,11 +87,17 @@ try
     // 3. Mark idempotency as completed in SAME transaction
     if (store is ITransactionalIdempotencyStore txStore)
     {
-        await txStore.MarkCompletedAsync(
+        bool committed = await txStore.MarkCompletedAsync(
             tenantId, "orders", key,
             claim.OwnerToken!.Value, claim.ConcurrencyVersion!.Value,
             200, headers, serializedResponse, TimeSpan.FromDays(7),
             conn, tx, ct);
+
+        if (!committed)
+        {
+            await tx.RollbackAsync(ct);
+            throw new IdempotencyLeaseExpiredException(key.Value);
+        }
     }
 
     // Atomic commit of all three operations!

@@ -16,8 +16,8 @@ public static class SqlServerScripts
             CREATE TABLE idempotency_records (
                 id UNIQUEIDENTIFIER NOT NULL,
                 tenant_id UNIQUEIDENTIFIER NOT NULL,
-                scope NVARCHAR(64) NOT NULL,
-                idempotency_key NVARCHAR(128) NOT NULL,
+                scope NVARCHAR(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+                idempotency_key NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
                 fingerprint NVARCHAR(64) NOT NULL,
                 status TINYINT NOT NULL, -- 1: Processing, 2: Completed, 3: Failed
                 owner_token UNIQUEIDENTIFIER NOT NULL,
@@ -33,8 +33,7 @@ public static class SqlServerScripts
             );
 
             CREATE NONCLUSTERED INDEX ix_idempotency_records_retention 
-            ON idempotency_records (retention_expires_at_utc) 
-            WHERE status = 2;
+            ON idempotency_records (retention_expires_at_utc, status);
 
             CREATE NONCLUSTERED INDEX ix_idempotency_records_stale_processing
             ON idempotency_records (lease_expires_at_utc)

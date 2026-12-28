@@ -1,19 +1,29 @@
 <!-- Copyright © Erickson Lopez. MIT License. -->
 <Project>
 
-  <ItemGroup Condition="'$(IsTestProject)' != 'false' and $(MSBuildProjectName.EndsWith('Tests'))">
-    <None Include="$(NuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.visualstudio.testadapter.dll"
-          Condition="Exists('$(NuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.visualstudio.testadapter.dll')"
+  <ItemGroup Condition="'$(IsPackable)' != 'false' and '$(IsTestProject)' != 'true'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Condition="Exists('$(MSBuildThisFileDirectory)README.md')" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)icon.png" Condition="Exists('$(MSBuildThisFileDirectory)icon.png')" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)assets/icon.png" Condition="!Exists('$(MSBuildThisFileDirectory)icon.png') and Exists('$(MSBuildThisFileDirectory)assets/icon.png')" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(IsTestProject)' != 'false' and $(MSBuildProjectName.EndsWith('Tests')) and '$(NuGetPackageRoot)' != ''">
+    <_NormalizedNuGetPackageRoot>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))</_NormalizedNuGetPackageRoot>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsTestProject)' != 'false' and $(MSBuildProjectName.EndsWith('Tests')) and '$(_NormalizedNuGetPackageRoot)' != ''">
+    <None Include="$(_NormalizedNuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.visualstudio.testadapter.dll"
+          Condition="Exists('$(_NormalizedNuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.visualstudio.testadapter.dll')"
           Link="xunit.runner.visualstudio.testadapter.dll"
           CopyToOutputDirectory="PreserveNewest"
           Visible="false" />
-    <None Include="$(NuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.reporters.netcoreapp10.dll"
-          Condition="Exists('$(NuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.reporters.netcoreapp10.dll')"
+    <None Include="$(_NormalizedNuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.reporters.netcoreapp10.dll"
+          Condition="Exists('$(_NormalizedNuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.reporters.netcoreapp10.dll')"
           Link="xunit.runner.reporters.netcoreapp10.dll"
           CopyToOutputDirectory="PreserveNewest"
           Visible="false" />
-    <None Include="$(NuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.utility.netcoreapp10.dll"
-          Condition="Exists('$(NuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.utility.netcoreapp10.dll')"
+    <None Include="$(_NormalizedNuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.utility.netcoreapp10.dll"
+          Condition="Exists('$(_NormalizedNuGetPackageRoot)xunit.runner.visualstudio/2.8.2/build/net6.0/xunit.runner.utility.netcoreapp10.dll')"
           Link="xunit.runner.utility.netcoreapp10.dll"
           CopyToOutputDirectory="PreserveNewest"
           Visible="false" />

@@ -60,7 +60,9 @@ async function queryCommitStatus(owner, repo, sha, token) {
   try {
     const statuses = await fetchJson(url, token);
     if (Array.isArray(statuses)) {
-      const mutationStatus = statuses.find(s => s.context === 'quality-gate/stryker-mutation');
+      const mutationStatus = statuses.find(
+        s => s.context === 'mutation-testing/stryker' || s.context === 'quality-gate/stryker-mutation'
+      );
       if (mutationStatus) {
         return {
           source: 'commit_status',
@@ -106,7 +108,7 @@ function checkLocalManifest(sha) {
       if (!sha || manifest.commit_sha === sha || manifest.commit_sha === 'unknown') {
         return {
           source: 'local_manifest',
-          passed: manifest.passed_gate,
+          passed: Boolean(manifest.passed_gate) && Number(manifest.packages_count ?? Object.keys(manifest.packages || {}).length) >= 13,
           score: manifest.overall_mutation_score,
           minScore: manifest.lowest_package_score,
           date: manifest.execution_date,

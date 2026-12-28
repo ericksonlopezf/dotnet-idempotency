@@ -1,7 +1,7 @@
 # Level 03: Real Use Cases & Payload Collision Protection
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 

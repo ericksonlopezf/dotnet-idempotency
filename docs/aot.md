@@ -1,13 +1,13 @@
 # Native AOT & Trimming Compatibility
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
 ## 1. Native AOT & Trimming Mandate
 
-`EricksonLopez.Idempotency` is designed from the ground up to be **100% Native AOT Compatible** on .NET 10.
+`EricksonLopez.Idempotency` is designed with **Native AOT Compatibility** as a core architectural constraint on `.NET 10 LTS` (`net10.0`): 11 of 13 packages are `Full` Native AOT compatible, `EricksonLopez.Idempotency.SqlServer` is `Partial` (`EX-AOT-PARTIAL`), and `EricksonLopez.Idempotency.Oracle` is `Incompatible` (`IsAotCompatible=false`).
 
 In `Directory.Build.props`:
 
@@ -41,12 +41,7 @@ public sealed partial class IdempotencyJsonContext : JsonSerializerContext
 ```
 
 > [!IMPORTANT]
-> **Consumer Type Registration**: The default `SystemTextJsonIdempotencySerializer` constructor combines
-> `IdempotencyJsonContext.Default` with `DefaultJsonTypeInfoResolver` as a fallback for consumer application types.
-> `DefaultJsonTypeInfoResolver` uses reflection and is **not AOT-safe**. In AOT-published applications,
-> consumer types that are serialized through `IdempotencyEngine.ExecuteAsync<TResult>` (e.g., your domain
-> `TResult` types) **must be registered** in a custom `JsonSerializerContext` and injected via
-> `IIdempotencySerializer`. The library's own internal types are fully AOT-safe without any additional steps.
+> **Consumer Type Registration**: `SystemTextJsonIdempotencySerializer` guards `DefaultJsonTypeInfoResolver` strictly behind `JsonSerializer.IsReflectionEnabledByDefault`, so reflection metadata resolvers are **never instantiated** under `PublishAot=true`. In AOT-published applications, consumer types serialized through `IdempotencyEngine.ExecuteAsync<TResult>` **must be registered** in a source-generated `JsonSerializerContext` added to `IdempotencyOptions.JsonTypeInfoResolvers` (and `ResultJsonTypeInfoResolver` when wrapping payloads in `Result<T>`). The library's own internal types are 100% AOT-safe out of the box.
 
 ---
 
@@ -57,17 +52,19 @@ status:
 
 | Package | Native AOT Compatible | Notes |
 |---|---|---|
-| `EricksonLopez.Idempotency` (core) | ✅ Yes | Zero reflection, STJ source generators |
-| `EricksonLopez.Idempotency.AspNetCore` | ✅ Yes | Zero reflection, source-generated JSON |
-| `EricksonLopez.Idempotency.Mediator` | ✅ Yes | Zero reflection |
-| `EricksonLopez.Idempotency.PostgreSql` | ✅ Yes | Npgsql 10.x is AOT-compatible |
-| `EricksonLopez.Idempotency.SqlServer` | ✅ Yes | Microsoft.Data.SqlClient 7.x is AOT-compatible |
-| `EricksonLopez.Idempotency.Sqlite` | ✅ Yes | Microsoft.Data.Sqlite 10.x is AOT-compatible |
-| `EricksonLopez.Idempotency.MySql` | ✅ Yes | MySqlConnector 2.x is AOT-compatible |
-| `EricksonLopez.Idempotency.MariaDb` | ✅ Yes | MySqlConnector 2.x is AOT-compatible |
-| `EricksonLopez.Idempotency.Redis` | ✅ Yes | StackExchange.Redis 3.x is AOT-compatible |
-| `EricksonLopez.Idempotency.Oracle` | ⚠️ **NO** | `Oracle.ManagedDataAccess.Core` uses reflection internally; AOT publishing will produce trimming warnings and may fail at runtime |
-| `EricksonLopez.Idempotency.Testing` | ✅ Yes | In-memory only, no native dependencies |
+| `EricksonLopez.Idempotency.Abstractions` | ✅ Yes | Pure contracts, value objects, and source-generated `IdempotencyJsonContext` |
+| `EricksonLopez.Idempotency` (core) | ✅ Yes | Zero reflection in AOT (`JsonSerializer.IsReflectionEnabledByDefault` guard) |
+| `EricksonLopez.Idempotency.AspNetCore` | ✅ Yes | Zero reflection, source-generated JSON & `JsonTypeInfo` streaming |
+| `EricksonLopez.Idempotency.Mediator` | ✅ Yes | Zero reflection, Scoped `sealed class` behavior with struct `INext<TResponse>` continuation |
+| `EricksonLopez.Idempotency.Result` | ✅ Yes | Reflection-free `ResultJsonTypeInfoResolver` via `JsonMetadataServices` |
+| `EricksonLopez.Idempotency.PostgreSql` | ✅ Yes | Pure ADO.NET over Npgsql 10.x |
+| `EricksonLopez.Idempotency.SqlServer` | ⚠️ Partial (`EX-AOT-PARTIAL`) | Pure ADO.NET over `Microsoft.Data.SqlClient 7.x` (`IsAotCompatible=true` in MSBuild; excluded from `AotSmokeTest` due to driver trimming/AOT reflection fallback paths) |
+| `EricksonLopez.Idempotency.Sqlite` | ✅ Yes | Pure ADO.NET over Microsoft.Data.Sqlite 10.x |
+| `EricksonLopez.Idempotency.MySql` | ✅ Yes | Pure ADO.NET over MySqlConnector 2.x |
+| `EricksonLopez.Idempotency.MariaDb` | ✅ Yes | Pure ADO.NET over MySqlConnector 2.x |
+| `EricksonLopez.Idempotency.Redis` | ✅ Yes | Atomic Lua + source-generated `RedisIdempotencyJsonContext` |
+| `EricksonLopez.Idempotency.Oracle` | ⚠️ **NO** | `<IsAotCompatible>false</IsAotCompatible>` because `Oracle.ManagedDataAccess.Core` uses runtime reflection internally |
+| `EricksonLopez.Idempotency.Testing` | ✅ Yes | In-memory tuple dictionary, no native dependencies |
 
 > [!WARNING]
 > **Oracle AOT Limitation**: `EricksonLopez.Idempotency.Oracle` is **not Native AOT compatible** because
@@ -82,11 +79,9 @@ status:
 To publish and test Native AOT compilation:
 
 ```bash
-dotnet publish src/EricksonLopez.Idempotency/EricksonLopez.Idempotency.csproj \
+dotnet publish tests/EricksonLopez.Idempotency.AotSmokeTest/EricksonLopez.Idempotency.AotSmokeTest.csproj \
     -c Release \
-    -r win-x64 \
-    --self-contained \
-    /p:PublishAot=true
+    -r win-x64
 ```
 Expected output: **0 Trimming Warnings, 0 AOT Compatibility Warnings.**
 

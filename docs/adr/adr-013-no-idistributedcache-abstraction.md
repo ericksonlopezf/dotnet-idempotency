@@ -8,7 +8,7 @@ Rejected
 
 **Status**: Rejected (Permanent)  
 **Date**: 2026-08-27  
-**Author**: Erickson López  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
 **Tags**: storage, abstraction, idistributedcache, correctness, exactly-once
 
@@ -131,9 +131,8 @@ These 4 methods express the complete state machine of idempotency. `IDistributed
 
 This rejection is specifically about `IDistributedCache` as the **core abstraction** of `IIdempotencyStore`.
 
-A future `EricksonLopez.Idempotency.Redis` package WILL implement `IIdempotencyStore` over Redis
-directly (using Lua scripts for atomic operations) — WITHOUT using `IDistributedCache`. This provides
-Redis support while maintaining the correctness guarantees of the `IIdempotencyStore` contract.
+`EricksonLopez.Idempotency.Redis` implements `IIdempotencyStore` over Redis
+directly (using Lua scripts for atomic operations) — WITHOUT using `IDistributedCache`. Its Lua scripts enforce both `owner` (`owner_token`) and hash `ver` (`concurrency_version`) fencing while the key remains live within its TTL, though it remains bounded by key TTL, `maxmemory` policy, and async primary-replica failover (no shared ACID `ITransactionalIdempotencyStore`).
 
 ---
 
@@ -141,8 +140,8 @@ Redis support while maintaining the correctness guarantees of the `IIdempotencyS
 
 ### What happens if a consumer wants Redis support
 
-Wait for `EricksonLopez.Idempotency.Redis` (planned for v1.2.0), which will implement `IIdempotencyStore`
-using `StackExchange.Redis` + Lua scripts for atomic operations.
+Use `EricksonLopez.Idempotency.Redis`, which implements `IIdempotencyStore`
+directly over `StackExchange.Redis` + atomic Lua scripts.
 
 ### What happens to contributors who open PRs replacing IIdempotencyStore with IDistributedCache
 
@@ -158,7 +157,7 @@ Pull requests that replace the `IIdempotencyStore` contract with `IDistributedCa
 | Replace `IIdempotencyStore` with `IDistributedCache` | REJECTED — degrades correctness guarantees |
 | Add `IDistributedCache`-based adapter in the core | REJECTED — confuses consumers about correctness guarantees |
 | `EricksonLopez.Idempotency.DistributedCache` optional package | REJECTED — would communicate weaker guarantees than what the library promises |
-| `EricksonLopez.Idempotency.Redis` using `IConnectionMultiplexer` + Lua scripts | ACCEPTED — planned for v1.2.0 |
+| `EricksonLopez.Idempotency.Redis` using `IConnectionMultiplexer` + Lua scripts | ACCEPTED — shipped as dedicated adapter package |
 
 ---
 

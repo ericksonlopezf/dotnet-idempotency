@@ -1,7 +1,7 @@
 # Security Threat Model & Privacy Protections
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -12,7 +12,7 @@ Author: Erickson López (<ericksonlopezf@gmail.com>)
 | **Cross-Tenant Replay Attack** | Attacker in Tenant B attempts to read payment response of Tenant A using a guessed key. | `TenantId` is baked into the composite primary key `(tenant_id, scope, idempotency_key)`. Cross-tenant queries return `NotFound`. |
 | **Cross-User Replay Attack** | User B in Tenant A submits the key of User A to receive sensitive PII. | The authenticated user identifier (`sub` claim) is hashed into the SHA-256 fingerprint. Different users produce mismatched fingerprints, causing `409 Conflict`. |
 | **Key Enumeration / Guessing** | Malicious client probes consecutive integer keys (`1`, `2`, `3`). | Enforces composite keys with UUIDs or nonces; fingerprint verification prevents replaying responses of different request payloads. |
-| **Sensitive Header Leakage** | Storing `Authorization`, `Cookie`, or `Set-Cookie` headers in cached responses. | Configurable `ResponseHeadersBlocklist` strips sensitive headers (`Set-Cookie`, `Set-Cookie2`, `Authorization`, `Proxy-Authenticate`, `Proxy-Authorization`, `WWW-Authenticate`) before persisting. |
+| **Sensitive Header Leakage** | Storing `Authorization`, `Cookie`, or `Set-Cookie` headers in cached responses. | `IdempotencyOptions.ForbiddenResponseHeaders` unconditionally strips 17 protected headers even if `ResponseHeadersBlocklist.Clear()` is called: `Set-Cookie`, `Set-Cookie2`, `Authorization`, `WWW-Authenticate`, `Proxy-Authenticate`, `Proxy-Authorization`, `baggage`, `traceparent`, `tracestate`, `Server-Timing`, `X-Api-Key`, `Date`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Content-Length`, and `Content-Encoding` (plus any custom entries in `ResponseHeadersBlocklist`). |
 | **Storage Flooding (DoS)** | Attacker sends gigabytes of unique payload bytes to exhaust database disk. | Key length capped at 128 chars, scope capped at 64 chars, and request body size limits enforced. |
 
 ---

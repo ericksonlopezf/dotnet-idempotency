@@ -1,7 +1,7 @@
 # Level 10: Enterprise Architecture & Observability
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -33,7 +33,8 @@ builder.Services.AddIdempotencyCore(options =>
     options.HeaderName = "Idempotency-Key";
     options.RequireIdempotencyKey = true;
 });
-builder.Services.AddPostgreSqlIdempotencyStore(dataSource);
+builder.Services.AddNpgsqlDataSource("Host=localhost;Database=app;Username=postgres;Password=secret");
+builder.Services.AddPostgreSqlIdempotencyStore();
 
 var app = builder.Build();
 
@@ -98,8 +99,14 @@ public class PaymentsController : ControllerBase
 | `idempotency.requests` | Counter | Total number of requests processed by idempotency layer. |
 | `idempotency.replayed` | Counter | Number of duplicate requests served from cached replay. |
 | `idempotency.conflicts` | Counter | Number of in-flight concurrent execution conflicts (409). |
-| `idempotency.mismatches` | Counter | Number of payload fingerprint mismatch validation errors (409/400). |
+| `idempotency.fingerprint_mismatch` | Counter | Number of payload fingerprint mismatch validation errors (`409`). |
+| `idempotency.executions` | Counter | Original underlying business executions performed. |
+| `idempotency.completed` | Counter | Operations successfully completed and cached. |
+| `idempotency.failed` | Counter | Operations marked failed and eligible for retry. |
+| `idempotency.lease_loss` | Counter | Executions rejected due to lost or stolen lease fencing. |
+| `idempotency.store_outage` | Counter | Primary store infrastructure outages detected. |
 | `idempotency.duration` | Histogram | Latency distribution (ms) of idempotent execution operations. |
+| `idempotency.storage_latency` | Histogram | Persistence store operation latency (ms). |
 
 ### OpenTelemetry DI Setup
 ```csharp
@@ -117,11 +124,10 @@ builder.Services.AddOpenTelemetry()
 
 ---
 
-## 5. Summary & Verification
+## 5. Next Steps
 
-You have completed the entire 11-level Showcase journey!  
-To run all interactive demonstrations locally:
+Proceed to [Level 11: Comprehensive Public API Coverage Gate](level-11-api-coverage-gate.md), or run the complete 12-level Showcase locally:
 
 ```bash
-dotnet run --project samples/Showcase/EricksonLopez.Idempotency.Showcase.csproj
+dotnet run --project samples/Showcase/EricksonLopez.Idempotency.Showcase.csproj -c Release -- --all
 ```

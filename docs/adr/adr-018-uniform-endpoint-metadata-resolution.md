@@ -8,7 +8,7 @@ Accepted
 
 **Status**: Accepted  
 **Date**: 2026-09-15  
-**Author**: Erickson López  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
 **Tags**: aspnetcore, minimal-api, middleware, endpoint-filter, metadata, IdempotentAttribute
 
@@ -52,10 +52,10 @@ We establish a **Uniform Endpoint Metadata Resolution Policy** across both `Idem
 1. **Explicit Precedence**:
    - Both components inspect `context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IdempotentAttribute>()`.
    - If present:
-     - `Scope`: `idempotentAttr.Scope ?? requestPath`.
-     - `LeaseDuration`: `idempotentAttr != null ? TimeSpan.FromSeconds(idempotentAttr.LeaseDurationSeconds) : _options.DefaultLeaseDuration`.
-     - `RetentionDuration`: `idempotentAttr != null ? TimeSpan.FromDays(idempotentAttr.RetentionDurationDays) : _options.DefaultRetentionDuration`.
-     - `Required`: `idempotentAttr.Required ?? _options.RequireIdempotencyKey`.
+     - `Scope`: `idempotentAttr.Scope ?? routePatternOrRequestPath`.
+     - `LeaseDuration`: `idempotentAttr.HasExplicitLeaseDuration ? TimeSpan.FromSeconds(idempotentAttr.LeaseDurationSeconds) : _options.DefaultLeaseDuration` (so an unmodified `[Idempotent]` attribute inherits global `DefaultLeaseDuration`).
+     - `RetentionDuration`: `idempotentAttr.HasExplicitRetentionDuration ? TimeSpan.FromDays(idempotentAttr.RetentionDurationDays) : _options.DefaultRetentionDuration` (inheriting global `DefaultRetentionDuration` unless explicitly overridden on the attribute).
+     - `Required`: `idempotentAttr?.Required ?? _options.RequireIdempotencyKey`.
      - `Enabled`: If `idempotentAttr.Enabled == false`, bypass idempotency processing immediately and delegate to `next`.
 
 2. **Persistence Guarantee**:

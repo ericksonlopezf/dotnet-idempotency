@@ -1,7 +1,7 @@
 # EricksonLopez.Idempotency — Migration Guide
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -140,23 +140,26 @@ public sealed class MyCustomStore : IIdempotencyStore
     public Task<IdempotencyClaimResult> TryAcquireAsync(
         Guid tenantId, string scope, IdempotencyKey key, string fingerprint,
         TimeSpan leaseDuration, TimeSpan retentionDuration,
-        CancellationToken cancellationToken = default) { ... }
+        CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
 
     public Task<bool> MarkCompletedAsync(
         Guid tenantId, string scope, IdempotencyKey key,
         Guid ownerToken, int concurrencyVersion,
         int statusCode, IReadOnlyDictionary<string, string[]> headers,
         ReadOnlyMemory<byte> body, TimeSpan retentionDuration,
-        CancellationToken cancellationToken = default) { ... }
+        CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
 
     public Task<bool> MarkFailedAsync(
         Guid tenantId, string scope, IdempotencyKey key,
         Guid ownerToken, int concurrencyVersion,
-        CancellationToken cancellationToken = default) { ... }
+        CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
 
-    public Task<long> CleanupExpiredRecordsAsync(
+    public Task<int> CleanupExpiredRecordsAsync(
         DateTimeOffset utcNow, int batchSize,
-        CancellationToken cancellationToken = default) { ... }
+        CancellationToken cancellationToken = default) => Task.FromResult(0);
 }
 ```
 
@@ -168,6 +171,6 @@ Optionally implement `ITransactionalIdempotencyStore` for atomic outbox support.
 
 | Library Version Range | .NET | Native AOT |
 |---|---|---|
-| Current | net8.0, net9.0, net10.0 | ✅ Full support |
+| Current (`3.x`) | `net10.0` (`.NET 10 LTS`) | ✅ Full support (Oracle excluded) |
 
 All store providers, serializers, and pipeline behaviors maintain API stability within a major version.

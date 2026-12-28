@@ -1,32 +1,25 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Idempotency;
+using EricksonLopez.Idempotency.Showcase.Support;
 using EricksonLopez.Idempotency.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates custom implementations of all public extension points:
-/// IIdempotencyPolicy, IIdempotencySerializer (both constructors),
-/// IIdempotencyFingerprintGenerator (both static Compute and instance GenerateFingerprint),
-/// IIdempotencyContextAccessor ambient context reading, and IIdempotencyKeyProvider{TContext}.
-/// </summary>
 public sealed class Level8Customization : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 8 — Custom Policies, Serializers, Fingerprinters & Context Providers";
 
-    /// <inheritdoc/>
     public string Description => "Extending the framework via IIdempotencyPolicy, IIdempotencySerializer (both ctors), IIdempotencyFingerprintGenerator, IIdempotencyContextAccessor, and IIdempotencyKeyProvider<TContext>.";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
-        // ─── 1. Custom IIdempotencyPolicy ─────────────────────────────────────────
+        // 1. Custom IIdempotencyPolicy
         Console.WriteLine("1. Custom IIdempotencyPolicy — StrictPaymentPolicy:");
         var customPolicy = new StrictPaymentPolicy();
         Console.WriteLine($" -> LeaseDuration:      {customPolicy.LeaseDuration.TotalSeconds}s (default 30s)");
@@ -37,7 +30,7 @@ public sealed class Level8Customization : ILevel
         Console.WriteLine($" -> Is 202 Cacheable?   {customPolicy.IsCacheableStatusCode(202)} (strict: only 200/201)");
         Console.WriteLine($" -> Is 400 Cacheable?   {customPolicy.IsCacheableStatusCode(400)}");
 
-        // ─── 2. Custom IIdempotencySerializer — PrettyJsonSerializer ─────────────
+        // 2. Custom IIdempotencySerializer — PrettyJsonSerializer
         Console.WriteLine("\n2. Custom IIdempotencySerializer — PrettyJsonSerializer:");
         var prettySerializer = new PrettyJsonSerializer();
         var sampleData = new CustomSampleData("Custom-ID-1", DateTimeOffset.UtcNow);
@@ -46,12 +39,11 @@ public sealed class Level8Customization : ILevel
         Console.WriteLine($" -> Serialized (indented) size: {prettyBytes.Length} bytes");
         Console.WriteLine($" -> Deserialized ID:           '{prettyDeserialized?.Id}'");
 
-        // ─── 3. SystemTextJsonIdempotencySerializer — custom JsonSerializerOptions ctor ─
+        // 3. SystemTextJsonIdempotencySerializer — custom JsonSerializerOptions ctor
         Console.WriteLine("\n3. SystemTextJsonIdempotencySerializer(JsonSerializerOptions) — custom options ctor:");
-        var customJsonOptions = new JsonSerializerOptions
+        var customJsonOptions = new JsonSerializerOptions(ShowcaseJsonContext.Default.Options)
         {
-            WriteIndented = false,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            TypeInfoResolver = ShowcaseJsonContext.Default
         };
         var customJsonSerializer = new SystemTextJsonIdempotencySerializer(customJsonOptions);
         var compactBytes = customJsonSerializer.Serialize(sampleData);
@@ -59,7 +51,7 @@ public sealed class Level8Customization : ILevel
         Console.WriteLine($" -> Compact camelCase serialized size: {compactBytes.Length} bytes");
         Console.WriteLine($" -> Deserialized ID:                  '{compactDeserialized?.Id}'");
 
-        // ─── 4. Custom IIdempotencyFingerprintGenerator (both overloads) ──────────
+        // 4. Custom IIdempotencyFingerprintGenerator (both overloads)
         Console.WriteLine("\n4. Custom IIdempotencyFingerprintGenerator — MethodScopeFingerprintGenerator:");
         var customGenerator = new MethodScopeFingerprintGenerator();
 
@@ -73,7 +65,7 @@ public sealed class Level8Customization : ILevel
 
         Console.WriteLine($" -> Fingerprints differ? {!string.Equals(instanceFp, staticFp, StringComparison.Ordinal)} (custom vs default algorithm)");
 
-        // ─── 5. IIdempotencyContextAccessor — reading ambient context ─────────────
+        // 5. IIdempotencyContextAccessor — reading ambient context
         Console.WriteLine("\n5. IIdempotencyContextAccessor — reading ambient IdempotencyContext during execution:");
 
         var store = new InMemoryIdempotencyStore();
@@ -104,7 +96,13 @@ public sealed class Level8Customization : ILevel
         // After execution, context is cleared (null)
         Console.WriteLine($" -> After execution context:    {(contextAccessor.IdempotencyContext is null ? "null (cleared)" : "still set")}");
 
-        // ─── 6. Custom IIdempotencyKeyProvider<TContext> ──────────────────────────
+        var manualAcquiredCtx = IdempotencyContext.CreateAcquired(Guid.Empty, "orders", ambientKey, Guid.NewGuid(), 1)
+            .WithTransaction(connection: (System.Data.IDbConnection)null!, transaction: null);
+        var manualReplayCtx = IdempotencyContext.CreateReplay(Guid.Empty, "orders", ambientKey);
+        var manualReplayedCtx = IdempotencyContext.CreateReplayed(Guid.Empty, "orders", ambientKey);
+        Console.WriteLine($" -> IdempotencyContext Factories: CreateAcquired(IsReplay={manualAcquiredCtx.IsReplay}), CreateReplay(IsReplay={manualReplayCtx.IsReplay}), CreateReplayed(IsReplay={manualReplayedCtx.IsReplay})");
+
+        // 6. Custom IIdempotencyKeyProvider<TContext>
         Console.WriteLine("\n6. Custom IIdempotencyKeyProvider<TContext> — resolving keys from arbitrary contexts:");
 
         var keyProvider = new HeaderDictionaryKeyProvider();
@@ -128,13 +126,8 @@ public sealed class Level8Customization : ILevel
         Console.ResetColor();
     }
 
-    /// <summary>
-    /// Represents a custom fingerprint generator that hashes only operation name, scope, and tenant
-    /// (ignores authenticated subject and payload bytes for demonstration).
-    /// </summary>
     public sealed class MethodScopeFingerprintGenerator : IIdempotencyFingerprintGenerator
     {
-        /// <inheritdoc/>
         public string GenerateFingerprint(
             string operationName,
             string scope,
@@ -148,46 +141,44 @@ public sealed class Level8Customization : ILevel
         }
     }
 
-    /// <summary>
-    /// Represents a strict idempotency evaluation policy for financial payment operations.
-    /// Caches only 200 and 201 responses; disallows retry after failure.
-    /// </summary>
     public sealed class StrictPaymentPolicy : IIdempotencyPolicy
     {
-        /// <inheritdoc/>
         public TimeSpan LeaseDuration => TimeSpan.FromMinutes(2);
 
-        /// <inheritdoc/>
         public TimeSpan RetentionDuration => TimeSpan.FromDays(30);
 
-        /// <inheritdoc/>
         public bool AllowRetryOnFailure => false;
 
-        /// <inheritdoc/>
         public bool IsCacheableStatusCode(int statusCode) => statusCode is 200 or 201;
     }
 
-    /// <summary>
-    /// Represents a custom indented JSON serializer for debugging and local development.
-    /// </summary>
     public sealed class PrettyJsonSerializer : IIdempotencySerializer
     {
-        private static readonly JsonSerializerOptions _options = new() { WriteIndented = true };
+        public byte[] Serialize<T>(T value)
+        {
+            var typeInfo = ResolveTypeInfo<T>();
+            return JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
+        }
 
-        /// <inheritdoc/>
-        public byte[] Serialize<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, _options);
+        public T? Deserialize<T>(ReadOnlyMemory<byte> bytes)
+        {
+            var typeInfo = ResolveTypeInfo<T>();
+            return JsonSerializer.Deserialize(bytes.Span, typeInfo);
+        }
 
-        /// <inheritdoc/>
-        public T? Deserialize<T>(ReadOnlyMemory<byte> bytes) => JsonSerializer.Deserialize<T>(bytes.Span, _options);
+        private static JsonTypeInfo<T> ResolveTypeInfo<T>()
+        {
+            if (ShowcasePrettyJsonContext.Default.GetTypeInfo(typeof(T)) is JsonTypeInfo<T> typedInfo)
+            {
+                return typedInfo;
+            }
+
+            throw new NotSupportedException($"Type '{typeof(T).FullName}' is not registered in ShowcasePrettyJsonContext.");
+        }
     }
 
-    /// <summary>
-    /// Represents a custom key provider that resolves idempotency keys from a string header dictionary
-    /// (e.g., from gRPC metadata, messaging system headers, or custom HTTP parsers).
-    /// </summary>
     public sealed class HeaderDictionaryKeyProvider : IIdempotencyKeyProvider<System.Collections.Generic.Dictionary<string, string>>
     {
-        /// <inheritdoc/>
         public ValueTask<IdempotencyKey?> TryGetKeyAsync(
             System.Collections.Generic.Dictionary<string, string> context,
             CancellationToken cancellationToken = default)
@@ -202,10 +193,5 @@ public sealed class Level8Customization : ILevel
         }
     }
 
-    /// <summary>
-    /// Represents a sample custom data model.
-    /// </summary>
-    /// <param name="Id">The sample identifier.</param>
-    /// <param name="Timestamp">The sample timestamp.</param>
     public sealed record CustomSampleData(string Id, DateTimeOffset Timestamp);
 }

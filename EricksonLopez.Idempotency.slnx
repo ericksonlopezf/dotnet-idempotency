@@ -31,6 +31,7 @@
     <Project Path="tests/EricksonLopez.Idempotency.IntegrationTests/EricksonLopez.Idempotency.IntegrationTests.csproj" />
     <Project Path="tests/EricksonLopez.Idempotency.ArchitectureTests/EricksonLopez.Idempotency.ArchitectureTests.csproj" />
     <Project Path="tests/EricksonLopez.Idempotency.AotSmokeTest/EricksonLopez.Idempotency.AotSmokeTest.csproj" />
+    <Project Path="tests/EricksonLopez.Idempotency.E2ETests/EricksonLopez.Idempotency.E2ETests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Showcase/EricksonLopez.Idempotency.Showcase.csproj" />

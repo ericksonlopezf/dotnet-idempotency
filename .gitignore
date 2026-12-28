@@ -19,7 +19,9 @@ Generated_Files/
 # ==============================================================================
 *.pfx
 *.snk
-# Explicitly allow open-source public key for strong-name signing verification
+# Explicitly allow Standard 2A repository strong-name keys
+!EricksonLopez.snk
+!EricksonLopez.public.snk
 !public.snk
 
 # ==============================================================================
@@ -152,4 +154,3 @@ ehthumbs.db
 [Dd]esktop.ini
 $RECYCLE.BIN/
 *.lnk
-

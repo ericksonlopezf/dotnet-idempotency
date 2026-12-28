@@ -4,18 +4,12 @@ using System.Threading.Tasks;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates the conceptual foundations, architecture, and core guarantees of the idempotency framework.
-/// </summary>
 public sealed class Level0Conceptual : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 0 — Conceptual Foundations & Architecture";
 
-    /// <inheritdoc/>
     public string Description => "Core philosophy, distributed systems consistency guarantees, and differentiation from other patterns.";
 
-    /// <inheritdoc/>
     public Task ExecuteAsync()
     {
         Console.WriteLine("╔════════════════════════════════════════════════════════════════════════════════╗");

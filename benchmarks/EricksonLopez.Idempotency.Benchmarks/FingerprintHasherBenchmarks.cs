@@ -4,9 +4,6 @@ using BenchmarkDotNet.Attributes;
 
 namespace EricksonLopez.Idempotency.Benchmarks;
 
-/// <summary>
-/// Provides benchmark scenarios for evaluating fingerprint hashing throughput and memory allocation profiles across payload sizes.
-/// </summary>
 [MemoryDiagnoser]
 public class FingerprintHasherBenchmarks
 {
@@ -14,9 +11,6 @@ public class FingerprintHasherBenchmarks
     private byte[] _mediumPayload = null!;
     private byte[] _largePayload = null!;
 
-    /// <summary>
-    /// Initializes benchmark payload data.
-    /// </summary>
     [GlobalSetup]
     public void Setup()
     {
@@ -28,6 +22,7 @@ public class FingerprintHasherBenchmarks
     /// <summary>
     /// Evaluates deterministic SHA-256 fingerprint generation on small payload.
     /// </summary>
+    /// <returns>A hex-encoded string containing the computed SHA-256 fingerprint hash.</returns>
     [Benchmark(Baseline = true)]
     public string ComputeFingerprintSmall()
     {
@@ -42,6 +37,7 @@ public class FingerprintHasherBenchmarks
     /// <summary>
     /// Evaluates deterministic SHA-256 fingerprint generation on medium 2KB payload.
     /// </summary>
+    /// <returns>A hex-encoded string containing the computed SHA-256 fingerprint hash.</returns>
     [Benchmark]
     public string ComputeFingerprintMedium()
     {
@@ -56,6 +52,7 @@ public class FingerprintHasherBenchmarks
     /// <summary>
     /// Evaluates deterministic SHA-256 fingerprint generation on large 32KB payload.
     /// </summary>
+    /// <returns>A hex-encoded string containing the computed SHA-256 fingerprint hash.</returns>
     [Benchmark]
     public string ComputeFingerprintLarge()
     {

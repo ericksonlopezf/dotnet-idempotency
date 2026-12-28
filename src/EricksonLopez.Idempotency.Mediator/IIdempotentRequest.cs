@@ -23,4 +23,16 @@ public interface IIdempotentRequest
     /// to guarantee per-tenant isolation of idempotency records.
     /// </remarks>
     Guid TenantId { get; }
+
+    /// <summary>
+    /// Gets the authenticated subject or user identifier for this request, if any.
+    /// Enables strict user-level cryptographic partitioning and cross-user replay prevention.
+    /// </summary>
+    string? AuthenticatedSubject => null;
+
+    /// <summary>
+    /// Gets the optional custom functional scope identifying this request partition.
+    /// If <see langword="null"/> or unassigned, the scope defaults to the command type's full name.
+    /// </summary>
+    string? Scope => null;
 }

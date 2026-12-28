@@ -1,7 +1,7 @@
 # ADR-003: Idempotency Does Not Replace Business Concurrency
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ## Status
 Accepted

@@ -17,10 +17,10 @@ namespace EricksonLopez.Idempotency.Oracle.Tests;
 
 public sealed class OracleUnitTests
 {
-    private const string DummyConnectionString = "Data Source=(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=127.0.0.1)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=XE)));User Id=test;Password=secret;Connection Timeout=1;";
+    private const string DummyConnectionString = "Data Source=(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=0.0.0.0)(PORT=1))(CONNECT_DATA=(SERVICE_NAME=XE)));User Id=test;Password=secret;Connection Timeout=1;";
 
     [Fact]
-    public void OracleScripts_ContainsValidTableAndIndexesDDL()
+    public void OracleScripts_CreateTableScript_ContainsValidTableAndIndexesDdl()
     {
         var ddl = OracleScripts.CreateTableScript;
 
@@ -40,7 +40,7 @@ public sealed class OracleUnitTests
     }
 
     [Fact]
-    public void AddOracleIdempotencyStore_ValidationsAndRegistration()
+    public void AddOracleIdempotencyStore_OptionsAndGuards_ValidatesAndRegistersServices()
     {
         var actNullServices = () => OracleServiceCollectionExtensions.AddOracleIdempotencyStore(null!, DummyConnectionString);
         actNullServices.Should().Throw<ArgumentNullException>().WithParameterName("services");
@@ -63,7 +63,7 @@ public sealed class OracleUnitTests
     }
 
     [Fact]
-    public async Task PublicFacadeMethods_DelegateToConnection()
+    public async Task PublicFacadeMethods_ConnectionStore_DelegateToConnection()
     {
         var store = new OracleIdempotencyStore(DummyConnectionString);
         var tenantId = Guid.NewGuid();
@@ -264,25 +264,13 @@ public sealed class OracleUnitTests
     [Fact]
     public async Task TryAcquireCoreAsync_WhenProcessingWithActiveLease_ReturnsInFlightConflict()
     {
-        DateTimeOffset capturedNow = default;
+        var boundaryNow = DateTimeOffset.UtcNow;
+        var row = CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: boundaryNow);
+        row["ServerUtcNow"] = boundaryNow;
 
         using var connection = new TestDbConnection(
-            onExecuteNonQuery: cmd =>
-            {
-                if (cmd.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
-                {
-                    foreach (IDataParameter p in cmd.Parameters)
-                    {
-                        if (p.ParameterName == "@Now" || p.ParameterName == "Now")
-                        {
-                            capturedNow = (DateTimeOffset)p.Value!;
-                        }
-                    }
-                    return 0;
-                }
-                return 99;
-            },
-            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: capturedNow) }));
+            onExecuteNonQuery: _ => 0,
+            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { row }));
 
         var tenantId = Guid.NewGuid();
         var key = new IdempotencyKey("oracle-key-inflight");
@@ -441,7 +429,7 @@ public sealed class OracleUnitTests
     }
 
     [Fact]
-    public async Task CleanupExpiredRecordsCoreAsync_ExecutesAndReturnsAffectedRows()
+    public async Task CleanupExpiredRecordsCoreAsync_ExpiredRows_ExecutesAndReturnsAffectedRows()
     {
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 7);
         var count = await OracleIdempotencyStore.CleanupExpiredRecordsCoreAsync(
@@ -509,6 +497,20 @@ public sealed class OracleUnitTests
             ["CompletedAtUtc"] = (object?)completedAt ?? DBNull.Value,
             ["RetentionExpiresAtUtc"] = DateTimeOffset.UtcNow.AddDays(7)
         };
+    }
+
+    [Fact]
+    public void StealLeaseSql_StaleLeaseReacquire_IncrementsConcurrencyVersionAtomically()
+    {
+        var sql = OracleIdempotencyStore.StealLeaseSqlText;
+        sql.Should().Contain("concurrency_version = concurrency_version + 1", "FINDING-MUT-001 & TEST-002: Fencing requires atomic version increment");
+    }
+
+    [Fact]
+    public void MarkFailedSql_StateTransition_ContainsStatusInFlightGuard()
+    {
+        var sql = OracleIdempotencyStore.MarkFailedSqlText;
+        sql.Should().Contain("status = 1", "FINDING-TX-001: MarkFailed must never overwrite completed records");
     }
 }
 

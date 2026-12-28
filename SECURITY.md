@@ -8,11 +8,9 @@ We provide security patches and updates for the following versions of `EricksonL
 
 | Version | Target Framework | Status | Supported Until |
 |---|---|---|---|
-| **2.0.x** | `.NET 10.0` (`net10.0`) | **Current / Active** | November 2028 (Aligned with .NET 10 LTS) |
-| **2.0.x** | `.NET 9.0` (`net9.0`) | **Active** | May 2026 (Aligned with .NET 9 STS) |
-| **2.0.x** | `.NET 8.0` (`net8.0`) | **Active** | November 2026 (Aligned with .NET 8 LTS) |
-| **1.0.x** | `.NET 10.0`, `.NET 9.0`, `.NET 8.0` | **Maintenance** | August 2027 |
-| `< 1.0.0` | Any | End of Life | Not Supported |
+| **3.0.x** *(Release Candidate on `main`)* | `.NET 10.0 LTS` (`net10.0`) | **Current Candidate** | November 2028 (Aligned with .NET 10 LTS) |
+| **2.0.x** *(Published NuGet Baseline)* | `.NET 8.0` / `.NET 9.0` / `.NET 10.0` | **Maintenance (Critical Fixes)** | Until `3.0.0` GA + transition window |
+| `< 2.0.0` | Any | End of Life | Not Supported |
 
 ---
 
@@ -21,7 +19,7 @@ We provide security patches and updates for the following versions of `EricksonL
 If you discover a security vulnerability in `EricksonLopez.Idempotency`, please report it responsibly:
 
 1. **Do not create a public GitHub Issue.**
-2. Send an email directly to **Erickson López** at **ericksonlopezf@gmail.com** with:
+2. Send an email directly to **Erickson Lopez** at **ericksonlopezf@gmail.com** with:
    - Vulnerability description and impact assessment
    - Proof of Concept (PoC) or reproducible test case
    - Affected package(s) and version(s)

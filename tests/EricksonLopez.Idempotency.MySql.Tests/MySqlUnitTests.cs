@@ -18,10 +18,10 @@ namespace EricksonLopez.Idempotency.MySql.Tests;
 
 public sealed class MySqlUnitTests
 {
-    private const string DummyConnectionString = "Server=localhost;Database=test;Uid=root;Pwd=test;";
+    private const string DummyConnectionString = "Server=0.0.0.0;Port=1;Database=test;Uid=root;Pwd=test;ConnectionTimeout=1;";
 
     [Fact]
-    public void MySqlScripts_ContainsValidTableAndIndexesDDL()
+    public void MySqlScripts_CreateTableScript_ContainsValidTableAndIndexesDdl()
     {
         var ddl = MySqlScripts.CreateTableScript;
 
@@ -40,7 +40,7 @@ public sealed class MySqlUnitTests
     }
 
     [Fact]
-    public void AddMySqlIdempotencyStore_ValidationsAndRegistration()
+    public void AddMySqlIdempotencyStore_OptionsAndGuards_ValidatesAndRegistersServices()
     {
         var actNullServices = () => MySqlServiceCollectionExtensions.AddMySqlIdempotencyStore(null!);
         actNullServices.Should().Throw<ArgumentNullException>().WithParameterName("services");
@@ -63,7 +63,7 @@ public sealed class MySqlUnitTests
     }
 
     [Fact]
-    public async Task TransactionalOverloads_DelegateToProvidedConnectionAndTransaction()
+    public async Task TransactionalOverloads_ValidConnectionAndTx_DelegateCleanly()
     {
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 1);
         using var transaction = connection.BeginTransaction();
@@ -87,7 +87,7 @@ public sealed class MySqlUnitTests
     }
 
     [Fact]
-    public async Task PublicFacadeMethods_DelegateToDataSource()
+    public async Task PublicFacadeMethods_DataSourceStore_DelegateToDataSource()
     {
         var dataSource = new MySqlDataSource(DummyConnectionString);
         var store = new MySqlIdempotencyStore(dataSource);
@@ -262,25 +262,13 @@ public sealed class MySqlUnitTests
     [Fact]
     public async Task TryAcquireCoreAsync_WhenProcessingWithActiveLease_ReturnsInFlightConflict()
     {
-        DateTime capturedNow = default;
+        var boundaryNow = DateTime.UtcNow;
+        var row = CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: boundaryNow);
+        row["ServerUtcNow"] = boundaryNow;
 
         using var connection = new TestDbConnection(
-            onExecuteNonQuery: cmd =>
-            {
-                if (cmd.CommandText.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
-                {
-                    foreach (IDataParameter p in cmd.Parameters)
-                    {
-                        if (p.ParameterName == "@Now" || p.ParameterName == "Now")
-                        {
-                            capturedNow = (DateTime)p.Value!;
-                        }
-                    }
-                    return 0;
-                }
-                return 99;
-            },
-            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { CreateRow(status: 1, fingerprint: "fp-inflight", leaseExpires: capturedNow) }));
+            onExecuteNonQuery: _ => 0,
+            onExecuteReader: _ => new TestDbDataReader(new List<Dictionary<string, object?>> { row }));
 
         var tenantId = Guid.NewGuid();
         var key = new IdempotencyKey("mysql-key-inflight");
@@ -358,7 +346,7 @@ public sealed class MySqlUnitTests
     }
 
     [Fact]
-    public async Task MarkCompletedCoreAsync_ExecutesAndReturnsBoolean()
+    public async Task MarkCompletedCoreAsync_ValidFencing_ExecutesAndReturnsBoolean()
     {
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 1);
         var tenantId = Guid.NewGuid();
@@ -401,7 +389,7 @@ public sealed class MySqlUnitTests
     }
 
     [Fact]
-    public async Task MarkFailedCoreAsync_ExecutesAndReturnsBoolean()
+    public async Task MarkFailedCoreAsync_ValidFencing_ExecutesAndReturnsBoolean()
     {
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 1);
         var tenantId = Guid.NewGuid();
@@ -435,7 +423,7 @@ public sealed class MySqlUnitTests
     }
 
     [Fact]
-    public async Task CleanupExpiredRecordsCoreAsync_ExecutesAndReturnsAffectedRows()
+    public async Task CleanupExpiredRecordsCoreAsync_ExpiredRows_ExecutesAndReturnsAffectedRows()
     {
         using var connection = new TestDbConnection(onExecuteNonQuery: _ => 12);
         var count = await MySqlIdempotencyStore.CleanupExpiredRecordsCoreAsync(
@@ -505,6 +493,29 @@ public sealed class MySqlUnitTests
             ["CompletedAtUtc"] = (object?)completedAt ?? DBNull.Value,
             ["RetentionExpiresAtUtc"] = DateTime.UtcNow.AddDays(7)
         };
+    }
+
+    [Fact]
+    public void CreateTableScript_SchemaDefinition_SpecifiesBinaryCollation()
+    {
+        var ddl = MySqlScripts.CreateTableScript;
+        ddl.Should().Contain("COLLATE=utf8mb4_bin", "FINDING-DB-002: Table must use binary collation");
+        ddl.Should().Contain("scope VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", "FINDING-DB-002: Scope must use binary collation");
+        ddl.Should().Contain("idempotency_key VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", "FINDING-DB-002: Key must use binary collation");
+    }
+
+    [Fact]
+    public void StealLeaseSql_StaleLeaseReacquire_IncrementsConcurrencyVersionAtomically()
+    {
+        var sql = MySqlIdempotencyStore.StealLeaseSqlText;
+        sql.Should().Contain("concurrency_version = concurrency_version + 1", "FINDING-MUT-001 & TEST-002: Fencing requires atomic version increment");
+    }
+
+    [Fact]
+    public void MarkFailedSql_StateTransition_ContainsStatusInFlightGuard()
+    {
+        var sql = MySqlIdempotencyStore.MarkFailedSqlText;
+        sql.Should().Contain("status = 1", "FINDING-TX-001: MarkFailed must never overwrite completed records");
     }
 }
 

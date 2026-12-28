@@ -1,7 +1,7 @@
 # Integration with EricksonLopez.Outbox
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -15,7 +15,7 @@ Step 2: Publish Event to Kafka ───► [Failed / Process Crash!]
 ==> System is now in an inconsistent, corrupt state.
 ```
 
-The **Transactional Outbox Pattern** (`EricksonLopez.Outbox`) solves this by persisting domain events in the same relational database transaction as the business state.
+The **Transactional Outbox Pattern** (integrated via shared `IDbConnection`/`IDbTransaction` and `ITransactionalIdempotencyStore` without coupling to an external outbox NuGet package) solves this by persisting domain events in the same relational database transaction as the business state.
 
 ---
 

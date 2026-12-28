@@ -8,7 +8,7 @@ Rejected
 
 **Status**: Rejected (Permanent)  
 **Date**: 2026-08-27  
-**Author**: Erickson López  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
 **Tags**: distributed-lock, redis, redlock, correctness, fencing-tokens
 
@@ -70,10 +70,11 @@ This scenario — known as the **zombie worker problem** — is specifically add
 fencing tokens:
 
 ```sql
--- MarkCompletedAsync: only succeeds if concurrency_version matches (fencing check)
+-- MarkCompletedAsync: only succeeds if owner_token, concurrency_version, and status=1 (Processing) match
 UPDATE idempotency_records
-SET status = 'Completed', response_body = @body, concurrency_version = @expected + 1
-WHERE tenant_id = @tenantId AND key = @key AND concurrency_version = @expected
+SET status = 2, response_body = @ResponseBody
+WHERE tenant_id = @TenantId AND scope = @Scope AND idempotency_key = @Key
+  AND owner_token = @OwnerToken AND concurrency_version = @ConcurrencyVersion AND status = 1;
 ```
 
 A zombie worker cannot overwrite results from a more recent worker because the `concurrency_version`
@@ -92,16 +93,16 @@ Adding a distributed lock library creates the following problems:
 - **Dual concurrency models**: Having both SQL atomic inserts AND external locks is redundant and creates
   confusion about which mechanism is authoritative.
 
-### 4. The fencing token model is provably correct for exactly-once guarantees
+### 4. The fencing token model is provably correct for single-commit state transitions
 
-The current model provides a mathematical guarantee:
+The current model provides a mathematical fencing invariant on the idempotency record (and on domain state when committed in the same `ITransactionalIdempotencyStore` ACID transaction):
 
 ```
-Let f(n) = concurrency_version of record at time n
-For any worker W trying to complete at time t:
-  UPDATE ... WHERE concurrency_version = f(t₀)
-  If f(t) != f(t₀) → UPDATE affects 0 rows → no mutation
-  If f(t) = f(t₀) → UPDATE succeeds → concurrency_version increments
+Let f(n) = concurrency_version of record at time n (incremented monotonically on AcquiredStale)
+For any worker W trying to complete at time t with claimed token (owner₀, v₀):
+  UPDATE ... WHERE owner_token = owner₀ AND concurrency_version = v₀ AND status = 1
+  If f(t) != v₀ or status != 1 → UPDATE affects 0 rows → no mutation (caller rolls back shared TX)
+  If f(t) = v₀ and status = 1  → UPDATE succeeds → status transitions atomically to Completed (2)
 ```
 
 Since `concurrency_version` is strictly monotonically increasing, it is impossible for an older

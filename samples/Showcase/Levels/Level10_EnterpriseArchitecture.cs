@@ -6,23 +6,15 @@ using EricksonLopez.Idempotency;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates ASP.NET Core Minimal API endpoint filtering, controller integration,
-/// OpenTelemetry distributed tracing and metrics (all IdempotencyDiagnostics methods),
-/// and architectural patterns for enterprise deployments.
-/// </summary>
 public sealed class Level10EnterpriseArchitecture : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 10 — ASP.NET Core Minimal APIs, OpenTelemetry & Enterprise Patterns";
 
-    /// <inheritdoc/>
     public string Description => "Minimal API endpoint filters, RouteGroupBuilder, controller [Idempotent] attribute, IdempotencyDiagnostics (all metrics), and enterprise architectural patterns.";
 
-    /// <inheritdoc/>
     public Task ExecuteAsync()
     {
-        // ─── 1. ASP.NET Core Minimal API & Controller Integration ─────────────────
+        // 1. ASP.NET Core Minimal API & Controller Integration
         Console.WriteLine("1. ASP.NET Core Minimal API & Controller Integration:");
         Console.WriteLine(@"
    // DI Registration:
@@ -36,10 +28,11 @@ public sealed class Level10EnterpriseArchitecture : ILevel
    services.AddPostgreSqlIdempotencyStore();  // NpgsqlDataSource must be registered separately
    services.AddIdempotencyCleanupService(o => { o.Interval = TimeSpan.FromHours(6); o.BatchSize = 500; });
 
-   // Middleware (global — all routes):
+   // Middleware (global — placed AFTER UseAuthentication/UseAuthorization so JWT tenant & subject claims are populated):
+   app.UseAuthentication();
+   app.UseAuthorization();
    app.UseIdempotency();
 
-   // ──────────────────────────────────────────────────────────────────────────
    // Minimal API — per endpoint:
    app.MapPost(""/api/v1/orders"", async (OrderDto dto, IOrderService service) =>
    {
@@ -54,7 +47,6 @@ public sealed class Level10EnterpriseArchitecture : ILevel
        RetentionDurationDays = 7
    });
 
-   // ──────────────────────────────────────────────────────────────────────────
    // Minimal API — per group (RouteGroupBuilder.WithIdempotency):
    var paymentsGroup = app.MapGroup(""/api/v1/payments"")
                           .WithIdempotency();   // ← applies to ALL routes in group
@@ -63,7 +55,6 @@ public sealed class Level10EnterpriseArchitecture : ILevel
    paymentsGroup.MapPost(""/refund"",  RefundHandler);
    paymentsGroup.MapPost(""/cancel"",  CancelHandler);
 
-   // ──────────────────────────────────────────────────────────────────────────
    // MVC / Web API Controller:
    [ApiController]
    [Route(""api/v1/payments"")]
@@ -79,7 +70,7 @@ public sealed class Level10EnterpriseArchitecture : ILevel
    }
 ");
 
-        // ─── 2. IdempotencyDiagnostics — ALL methods ─────────────────────────────
+        // 2. IdempotencyDiagnostics — ALL methods
         Console.WriteLine("2. OpenTelemetry Distributed Tracing & Metrics — IdempotencyDiagnostics:");
         Console.WriteLine($" -> Meter Name:           '{IdempotencyDiagnostics.Meter.Name}'");
         Console.WriteLine($" -> ActivitySource Name:  '{IdempotencyDiagnostics.ActivitySource.Name}'");
@@ -103,6 +94,13 @@ public sealed class Level10EnterpriseArchitecture : ILevel
         IdempotencyDiagnostics.RecordConflict(scope);          // idempotency.conflicts counter
         IdempotencyDiagnostics.RecordFailed(scope);            // idempotency.failed counter
         IdempotencyDiagnostics.RecordFingerprintMismatch(scope); // idempotency.fingerprint_mismatch counter
+        IdempotencyDiagnostics.RecordLeaseLoss(scope);         // idempotency.lease_loss counter
+        IdempotencyDiagnostics.RecordStoreOutage(scope);       // idempotency.store_outage counter
+
+        var sanitizedScope = IdempotencyDiagnostics.SanitizeScope("/api/v1/orders/98765");
+        var maskedKey = IdempotencyDiagnostics.MaskKey("PAY-SECRET-9988");
+        Console.WriteLine($" -> SanitizeScope('/api/v1/orders/98765'): '{sanitizedScope}'");
+        Console.WriteLine($" -> MaskKey('PAY-SECRET-9988'):            '{maskedKey}'");
 
         // Histogram methods (end-to-end duration + storage latency)
         IdempotencyDiagnostics.RecordDuration(18.4, scope);             // idempotency.duration histogram (ms)
@@ -110,10 +108,10 @@ public sealed class Level10EnterpriseArchitecture : ILevel
 
         Console.WriteLine("\n -> All IdempotencyDiagnostics metrics recorded successfully:");
         Console.WriteLine("    Counters: requests, executions, completed, duplicates, replayed,");
-        Console.WriteLine("              conflicts, failed, fingerprint_mismatch");
+        Console.WriteLine("              conflicts, failed, fingerprint_mismatch, lease_loss, store_outage");
         Console.WriteLine("    Histograms: duration(ms), storage_latency(ms)");
 
-        // ─── 3. OpenTelemetry Registration (external configuration) ───────────────
+        // 3. OpenTelemetry Registration (external configuration)
         Console.WriteLine("\n3. OpenTelemetry Registration (in ASP.NET Core / Worker Service):");
         Console.WriteLine(@"
    builder.Services.AddOpenTelemetry()
@@ -136,7 +134,7 @@ public sealed class Level10EnterpriseArchitecture : ILevel
    // idempotency.storage_latency  — store interaction latency histogram
 ");
 
-        // ─── 4. Background Cleanup Service ────────────────────────────────────────
+        // 4. Background Cleanup Service
         Console.WriteLine("4. Automated Background TTL Cleanup Service:");
         Console.WriteLine(@"
    services.AddIdempotencyCleanupService(options =>
@@ -150,7 +148,7 @@ public sealed class Level10EnterpriseArchitecture : ILevel
    // Must be used with a registered IIdempotencyStore (AddPostgreSqlIdempotencyStore, etc.).
 ");
 
-        // ─── 5. Enterprise Architectural Patterns ─────────────────────────────────
+        // 5. Enterprise Architectural Patterns
         Console.WriteLine("5. Enterprise Architectural Patterns:");
         Console.WriteLine(@"
    ┌──────────────────────────────────────────────────────────────────────────┐
@@ -175,7 +173,7 @@ public sealed class Level10EnterpriseArchitecture : ILevel
    │  Message Consumer / Worker Pattern                                        │
    │  var key = IdempotencyKey.Create(messageId);                             │
    │  await engine.ExecuteAsync(tenantId, ""consumer"", key, fp, handler);     │
-   │  → Guarantees exactly-once processing of Kafka/SQS/ServiceBus messages.  │
+   │  → Enforces at-most-once side effects (effectively-once with shared TX). │
    └──────────────────────────────────────────────────────────────────────────┘
 ");
 

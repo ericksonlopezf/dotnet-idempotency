@@ -98,7 +98,7 @@ public sealed class RedisIdempotencyStoreTests
     }
 
     [Fact]
-    public async Task TryAcquireAsync_WhenScriptReturns2WithCorruptJsonOrNulls_ReturnsNullCachedResponse()
+    public async Task TryAcquireAsync_WhenScriptReturns2WithCorruptJsonOrNulls_ThrowsIdempotencyTransientException()
     {
         var store = new RedisIdempotencyStore(_multiplexer, _options);
         var tenantId = Guid.NewGuid();
@@ -108,33 +108,29 @@ public sealed class RedisIdempotencyStoreTests
         _database.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>())
             .Returns(RedisResult.Create(new RedisValue[] { 2, 200, "invalid-json-string", "fp-corrupt" }));
 
-        var result1 = await store.TryAcquireAsync(tenantId, "test-scope", key, "fp-corrupt", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
-        result1.Status.Should().Be(ClaimResultStatus.CompletedReplay);
-        result1.CachedResponse.Should().BeNull();
+        var act1 = () => store.TryAcquireAsync(tenantId, "test-scope", key, "fp-corrupt", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
+        await act1.Should().ThrowAsync<EricksonLopez.Idempotency.Exceptions.IdempotencyTransientException>();
 
         // 2. Null JSON
         _database.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>())
             .Returns(RedisResult.Create(new RedisValue[] { 2, 200, RedisValue.Null, "fp-null" }));
 
-        var result2 = await store.TryAcquireAsync(tenantId, "test-scope", key, "fp-null", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
-        result2.Status.Should().Be(ClaimResultStatus.CompletedReplay);
-        result2.CachedResponse.Should().BeNull();
+        var act2 = () => store.TryAcquireAsync(tenantId, "test-scope", key, "fp-null", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
+        await act2.Should().ThrowAsync<EricksonLopez.Idempotency.Exceptions.IdempotencyTransientException>();
 
         // 3. Null Status Code
         _database.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>())
             .Returns(RedisResult.Create(new RedisValue[] { 2, RedisValue.Null, "{}", "fp-null-status" }));
 
-        var result3 = await store.TryAcquireAsync(tenantId, "test-scope", key, "fp-null-status", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
-        result3.Status.Should().Be(ClaimResultStatus.CompletedReplay);
-        result3.CachedResponse.Should().BeNull();
+        var act3 = () => store.TryAcquireAsync(tenantId, "test-scope", key, "fp-null-status", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
+        await act3.Should().ThrowAsync<EricksonLopez.Idempotency.Exceptions.IdempotencyTransientException>();
 
         // 4. JSON evaluates to null payload
         _database.ScriptEvaluateAsync(Arg.Any<string>(), Arg.Any<RedisKey[]>(), Arg.Any<RedisValue[]>())
             .Returns(RedisResult.Create(new RedisValue[] { 2, 200, "null", "fp-null-payload" }));
 
-        var result4 = await store.TryAcquireAsync(tenantId, "test-scope", key, "fp-null-payload", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
-        result4.Status.Should().Be(ClaimResultStatus.CompletedReplay);
-        result4.CachedResponse.Should().BeNull();
+        var act4 = () => store.TryAcquireAsync(tenantId, "test-scope", key, "fp-null-payload", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
+        await act4.Should().ThrowAsync<EricksonLopez.Idempotency.Exceptions.IdempotencyTransientException>();
     }
 
     [Fact]
@@ -186,7 +182,7 @@ public sealed class RedisIdempotencyStoreTests
     }
 
     [Fact]
-    public async Task MarkCompletedAsync_ExecutesCompleteScriptAndReturnsSuccessBoolean()
+    public async Task MarkCompletedAsync_ValidFencing_ExecutesCompleteScriptAndReturnsSuccessBoolean()
     {
         var store = new RedisIdempotencyStore(_multiplexer, _options);
         var tenantId = Guid.NewGuid();
@@ -233,7 +229,7 @@ public sealed class RedisIdempotencyStoreTests
     }
 
     [Fact]
-    public async Task MarkFailedAsync_ExecutesFailScriptAndReturnsSuccessBoolean()
+    public async Task MarkFailedAsync_ValidFencing_ExecutesFailScriptAndReturnsSuccessBoolean()
     {
         var store = new RedisIdempotencyStore(_multiplexer, _options);
         var tenantId = Guid.NewGuid();
@@ -263,7 +259,7 @@ public sealed class RedisIdempotencyStoreTests
     }
 
     [Fact]
-    public async Task CleanupExpiredRecordsAsync_ReturnsZeroWithoutThrowing()
+    public async Task CleanupExpiredRecordsAsync_RedisTtlManaged_ReturnsZeroWithoutThrowing()
     {
         var store = new RedisIdempotencyStore(_multiplexer, _options);
         var count = await store.CleanupExpiredRecordsAsync(DateTimeOffset.UtcNow, 100);
@@ -290,5 +286,196 @@ public sealed class RedisIdempotencyStoreTests
         var payload2 = new RedisResponsePayload(404, new Dictionary<string, string[]>(), new byte[] { 1 });
         payload2.StatusCode.Should().Be(404);
         payload2.Body.Should().BeEquivalentTo(new byte[] { 1 });
+    }
+
+    [Fact]
+    public void CompleteScript_LuaAtomics_ValidatesConcurrencyVersion()
+    {
+        var script = RedisIdempotencyStore.CompleteScriptText;
+        script.Should().Contain("tonumber(redis.call('HGET', key, 'ver') or 0) ~= tonumber(ARGV[5])",
+            "FINDING-DB-005: CompleteScript must validate concurrencyVersion to prevent unversioned race conditions");
+    }
+
+    [Fact]
+    public void FailScript_LuaAtomics_ValidatesVersionAndInFlightStatus()
+    {
+        var script = RedisIdempotencyStore.FailScriptText;
+        script.Should().Contain("tonumber(redis.call('HGET', key, 'ver') or 0) ~= tonumber(ARGV[2])",
+            "FINDING-DB-005: FailScript must validate concurrencyVersion");
+        script.Should().Contain("redis.call('HGET', key, 'status') ~= 'InFlight'",
+            "FINDING-TX-001: FailScript must never overwrite completed records");
+    }
+
+    [Fact]
+    public void AcquireScript_LuaAtomics_IncrementsVersionOnRetry()
+    {
+        var script = RedisIdempotencyStore.AcquireScriptText;
+        script.Should().Contain("tonumber(map['ver'] or 0)+1",
+            "FINDING-MUT-001 & TEST-002: AcquireScript must atomically increment concurrency version on steal");
+    }
+
+    [Fact]
+    public async Task MarkCompletedAsync_LuaParameters_PassesConcurrencyVersionToScript()
+    {
+        var store = new RedisIdempotencyStore(_multiplexer, _options);
+        var tenantId = Guid.NewGuid();
+        var key = new IdempotencyKey("k-complete-version");
+        var ownerToken = Guid.NewGuid();
+
+        _database.ScriptEvaluateAsync(
+            Arg.Any<string>(),
+            Arg.Any<RedisKey[]>(),
+            Arg.Is<RedisValue[]>(v => v.Length == 5 && v[4].ToString() == "42"))
+            .Returns(RedisResult.Create(1));
+
+        var success = await store.MarkCompletedAsync(
+            tenantId,
+            "test-scope",
+            key,
+            ownerToken,
+            concurrencyVersion: 42,
+            statusCode: 200,
+            headers: new Dictionary<string, string[]>(),
+            responseBody: ReadOnlyMemory<byte>.Empty,
+            retentionDuration: TimeSpan.FromDays(1));
+
+        success.Should().BeTrue("MarkCompletedAsync passes concurrency version 42 to script");
+    }
+
+    [Fact]
+    public async Task MarkFailedAsync_LuaParameters_PassesConcurrencyVersionToScript()
+    {
+        var store = new RedisIdempotencyStore(_multiplexer, _options);
+        var tenantId = Guid.NewGuid();
+        var key = new IdempotencyKey("k-fail-version");
+        var ownerToken = Guid.NewGuid();
+
+        _database.ScriptEvaluateAsync(
+            Arg.Any<string>(),
+            Arg.Any<RedisKey[]>(),
+            Arg.Is<RedisValue[]>(v => v.Length == 2 && v[1].ToString() == "17"))
+            .Returns(RedisResult.Create(1));
+
+        var success = await store.MarkFailedAsync(
+            tenantId,
+            "test-scope",
+            key,
+            ownerToken,
+            concurrencyVersion: 17);
+
+        success.Should().BeTrue("MarkFailedAsync passes concurrency version 17 to script");
+    }
+
+    [Fact]
+    public void AcquireScript_LuaAtomics_ContainsKeySquattingProtection()
+    {
+        var script = RedisIdempotencyStore.AcquireScriptText;
+        script.Should().Contain("if st == 'Completed' then",
+            "FINDING-SEC-007: AcquireScript must evaluate fingerprint mismatch only on completed or in-flight");
+        script.Should().Contain("redis.call('HSET', key, 'status', 'InFlight', 'fp', ARGV[1]",
+            "FINDING-SEC-007: AcquireScript must update fingerprint on reacquisition/steal");
+    }
+
+    [Fact]
+    public async Task TryAcquireAsync_WhenStealingFailedLease_ReturnsAcquiredStaleWithIncrementedVersion()
+    {
+        var store = new RedisIdempotencyStore(_multiplexer, _options);
+        var tenantId = Guid.NewGuid();
+        var key = new IdempotencyKey("k-steal-version");
+
+        _database.ScriptEvaluateAsync(
+            Arg.Any<string>(),
+            Arg.Any<RedisKey[]>(),
+            Arg.Any<RedisValue[]>())
+            .Returns(RedisResult.Create(new RedisValue[] { 1, RedisValue.Null, RedisValue.Null, "new-fp", 2 }));
+
+        var result = await store.TryAcquireAsync(
+            tenantId,
+            "test-scope",
+            key,
+            "new-fp",
+            TimeSpan.FromMinutes(1),
+            TimeSpan.FromHours(1));
+
+        result.Status.Should().Be(ClaimResultStatus.AcquiredStale);
+        result.IsAcquired.Should().BeTrue();
+        result.ConcurrencyVersion.Should().Be(2);
+    }
+
+    [Fact]
+    public void AcquireScript_LuaAtomics_EnforcesLeasePexpireTtl()
+    {
+        var script = RedisIdempotencyStore.AcquireScriptText;
+        script.Should().Contain("redis.call('PEXPIRE', key, ARGV[3])",
+            "FINDING-TEST-004: AcquireScript must set PEXPIRE with the lease TTL in milliseconds (ARGV[3])");
+    }
+
+    [Fact]
+    public void CompleteScript_LuaAtomics_EnforcesRetentionPexpireTtl()
+    {
+        var script = RedisIdempotencyStore.CompleteScriptText;
+        script.Should().Contain("redis.call('PEXPIRE', key, ARGV[4])",
+            "FINDING-TEST-004: CompleteScript must set PEXPIRE with the retention TTL in milliseconds (ARGV[4])");
+    }
+
+    [Fact]
+    public void FailScript_LuaAtomics_EnforcesFailedPexpireTtl()
+    {
+        var script = RedisIdempotencyStore.FailScriptText;
+        script.Should().Contain("redis.call('PEXPIRE', key, 300000)",
+            "FINDING-TEST-004: FailScript must set PEXPIRE with 300000 ms (5 minutes) failed retention");
+    }
+
+    [Fact]
+    public async Task TryAcquireAsync_LuaParameters_PassesLeaseDurationMillisecondsToScript()
+    {
+        var store = new RedisIdempotencyStore(_multiplexer, _options);
+        var tenantId = Guid.NewGuid();
+        var key = new IdempotencyKey("k-ttl-acquire");
+        var lease = TimeSpan.FromSeconds(45);
+
+        _database.ScriptEvaluateAsync(
+            Arg.Any<string>(),
+            Arg.Any<RedisKey[]>(),
+            Arg.Is<RedisValue[]>(v => v.Length >= 3 && v[2].ToString() == "45000"))
+            .Returns(RedisResult.Create(new RedisValue[] { 1, RedisValue.Null, RedisValue.Null, "fp-ttl" }));
+
+        var result = await store.TryAcquireAsync(
+            tenantId,
+            "ttl-scope",
+            key,
+            "fp-ttl",
+            lease,
+            TimeSpan.FromHours(1));
+
+        result.IsAcquired.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MarkCompletedAsync_LuaParameters_PassesRetentionDurationMillisecondsToScript()
+    {
+        var store = new RedisIdempotencyStore(_multiplexer, _options);
+        var tenantId = Guid.NewGuid();
+        var key = new IdempotencyKey("k-ttl-complete");
+        var retention = TimeSpan.FromHours(2);
+
+        _database.ScriptEvaluateAsync(
+            Arg.Any<string>(),
+            Arg.Any<RedisKey[]>(),
+            Arg.Is<RedisValue[]>(v => v.Length == 5 && v[3].ToString() == "7200000"))
+            .Returns(RedisResult.Create(1));
+
+        var success = await store.MarkCompletedAsync(
+            tenantId,
+            "ttl-scope",
+            key,
+            Guid.NewGuid(),
+            concurrencyVersion: 1,
+            statusCode: 200,
+            headers: new Dictionary<string, string[]>(),
+            responseBody: ReadOnlyMemory<byte>.Empty,
+            retentionDuration: retention);
+
+        success.Should().BeTrue();
     }
 }

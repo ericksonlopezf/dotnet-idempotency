@@ -70,7 +70,7 @@ public sealed class AspNetCoreIntegrationTests
     }
 
     [Fact]
-    public void AddAspNetCoreIdempotency_RegistersServicesSuccessfully()
+    public void AddAspNetCoreIdempotency_ServiceCollection_RegistersServicesSuccessfully()
     {
         var services = new ServiceCollection();
         services.AddAspNetCoreIdempotency();
@@ -85,6 +85,7 @@ public sealed class AspNetCoreIntegrationTests
     private static DefaultHttpContext CreateHttpContext(string key, string bodyContent)
     {
         var context = new DefaultHttpContext();
+        context.Items["TenantId"] = Guid.Parse("11111111-1111-1111-1111-111111111111");
         context.Request.Headers["Idempotency-Key"] = key;
         context.Request.Path = "/api/v1/orders";
         context.Request.Method = "POST";

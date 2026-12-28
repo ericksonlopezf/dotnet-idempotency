@@ -20,7 +20,7 @@ public sealed class CachedResponseAndExceptionTests
     ];
 
     [Fact]
-    public void CachedIdempotencyResponse_SetsPropertiesCorrectly()
+    public void CachedIdempotencyResponse_Constructor_SetsPropertiesCorrectly()
     {
         var headers = new Dictionary<string, string[]>
         {
@@ -97,19 +97,38 @@ public sealed class CachedResponseAndExceptionTests
         var ownerToken = Guid.NewGuid();
         var key = new IdempotencyKey("ctx-key");
 
-        context.TenantId = tenantId;
-        context.Key = key;
-        context.Scope = "custom-scope";
-        context.OwnerToken = ownerToken;
-        context.ConcurrencyVersion = 42;
-        context.IsReplay = true;
+        var custom = context with
+        {
+            TenantId = tenantId,
+            Key = key,
+            Scope = "custom-scope",
+            OwnerToken = ownerToken,
+            ConcurrencyVersion = 42,
+            IsReplay = true
+        };
 
-        context.TenantId.Should().Be(tenantId);
-        context.Key.Should().Be(key);
-        context.Scope.Should().Be("custom-scope");
-        context.OwnerToken.Should().Be(ownerToken);
-        context.ConcurrencyVersion.Should().Be(42);
-        context.IsReplay.Should().BeTrue();
+        custom.TenantId.Should().Be(tenantId);
+        custom.Key.Should().Be(key);
+        custom.Scope.Should().Be("custom-scope");
+        custom.OwnerToken.Should().Be(ownerToken);
+        custom.ConcurrencyVersion.Should().Be(42);
+        custom.IsReplay.Should().BeTrue();
+
+        var acquired = IdempotencyContext.CreateAcquired(tenantId, "orders", key, ownerToken, 7);
+        acquired.TenantId.Should().Be(tenantId);
+        acquired.Scope.Should().Be("orders");
+        acquired.Key.Should().Be(key);
+        acquired.OwnerToken.Should().Be(ownerToken);
+        acquired.ConcurrencyVersion.Should().Be(7);
+        acquired.IsReplay.Should().BeFalse();
+
+        var replayed = IdempotencyContext.CreateReplayed(tenantId, "orders", key);
+        replayed.TenantId.Should().Be(tenantId);
+        replayed.Scope.Should().Be("orders");
+        replayed.Key.Should().Be(key);
+        replayed.OwnerToken.Should().BeNull();
+        replayed.ConcurrencyVersion.Should().BeNull();
+        replayed.IsReplay.Should().BeTrue();
     }
 
     [Fact]
@@ -178,7 +197,7 @@ public sealed class CachedResponseAndExceptionTests
     }
 
     [Fact]
-    public void IdempotencyConflictException_SetsContextualProperties()
+    public void IdempotencyConflictException_Constructor_SetsContextualProperties()
     {
         var conflict = new IdempotencyConflictException("k-conflict");
         conflict.Key.Should().Be("k-conflict");
@@ -187,7 +206,7 @@ public sealed class CachedResponseAndExceptionTests
     }
 
     [Fact]
-    public void IdempotencyFingerprintMismatchException_SetsContextualProperties()
+    public void IdempotencyFingerprintMismatchException_Constructor_SetsContextualProperties()
     {
         var mismatch = new IdempotencyFingerprintMismatchException("k-mismatch", "fp-1", "fp-2");
         mismatch.Key.Should().Be("k-mismatch");
@@ -200,7 +219,7 @@ public sealed class CachedResponseAndExceptionTests
     }
 
     [Fact]
-    public void IdempotencyLeaseExpiredException_SetsContextualProperties()
+    public void IdempotencyLeaseExpiredException_Constructor_SetsContextualProperties()
     {
         var expired = new IdempotencyLeaseExpiredException("k-expired");
         expired.Key.Should().Be("k-expired");
@@ -209,7 +228,7 @@ public sealed class CachedResponseAndExceptionTests
     }
 
     [Fact]
-    public void Enums_HaveExpectedValues()
+    public void Enums_AllMembers_HaveExpectedValues()
     {
         ((byte)ClaimResultStatus.AcquiredNew).Should().Be(1);
         ((byte)ClaimResultStatus.AcquiredStale).Should().Be(2);

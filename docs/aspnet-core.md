@@ -1,7 +1,7 @@
 # ASP.NET Core Integration Guide
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -46,11 +46,13 @@ public class InvoicesController : ControllerBase
 }
 ```
 
-Add the middleware in `Program.cs`:
+Add the middleware in `Program.cs` **after** `UseAuthentication()` and `UseAuthorization()` so `HttpContext.User` claims (`tenant_id` and `sub`) are populated before idempotency evaluation:
 
 ```csharp
 app.UseRouting();
-app.UseIdempotency(); // Placed between UseRouting() and UseEndpoints()
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseIdempotency(); // Placed after authentication so JWT tenant_id and sub claims are resolved
 app.MapControllers();
 ```
 
@@ -60,10 +62,13 @@ app.MapControllers();
 
 | Scenario | HTTP Status | Problem Details Title | RFC Spec |
 |---|---|---|---|
-| Missing mandatory `Idempotency-Key` | `400 Bad Request` | Missing Idempotency Key | RFC 9110 §15.5.1 |
+| Missing or malformed `Idempotency-Key` | `400 Bad Request` | Missing / Invalid Idempotency Key | RFC 9110 §15.5.1 |
+| Unresolved tenant (`AllowEmptyTenant = false`) | `401 Unauthorized` | Tenant Resolution Failed | RFC 9110 §15.5.2 |
 | Concurrent in-flight request on same key | `409 Conflict` (with `Retry-After: 2`) | Operation In Flight | RFC 9110 §15.5.10 |
-| Reused key with different payload | `409 Conflict` | Idempotency Key Conflict | RFC 9110 §15.5.10 |
-| Successful cached response served | `200/201` (with `X-Idempotency-Replayed: true`) | - | - |
+| Reused key with different payload / route / query | `409 Conflict` | Idempotency Key Conflict | RFC 9110 §15.5.10 |
+| Request payload exceeds `MaxRequestBodySizeBytes` | `413 Payload Too Large` | Payload Too Large | RFC 9110 §15.5.14 |
+| Pre-acquire store outage (`FailClosedGraceful` / cold `FallbackCache`) | `503 Service Unavailable` (with `Retry-After`) | Idempotency Store Unavailable | RFC 9110 §15.6.4 |
+| Successful cached response served | `200/201/204` (with `X-Idempotency-Replayed: true`) | - | - |
 
 ---
 
@@ -75,21 +80,28 @@ By default, the idempotency adapter extracts the tenant identifier from `HttpCon
 ```csharp
 builder.Services.AddAspNetCoreIdempotency(options =>
 {
+    options.AllowEmptyTenant = false; // Secure-by-default
     options.UseTenantIdExtractor(httpContext =>
     {
-        // Custom resolution: resolve from header, route parameter, or tenancy middleware
-        if (httpContext.Request.Headers.TryGetValue("X-Tenant-ID", out var headerVal) &&
-            Guid.TryParse(headerVal, out var tenantId))
+        // Always prioritize cryptographically authenticated JWT claims over client headers
+        var claimVal = httpContext.User.FindFirst("tenant_id")?.Value;
+        if (claimVal is not null && Guid.TryParse(claimVal, out var tenantId))
         {
             return tenantId;
         }
+
+        if (httpContext.Items.TryGetValue("TenantId", out var item) && item is Guid verifiedTenantId)
+        {
+            return verifiedTenantId;
+        }
+
         return Guid.Empty;
     });
 });
 ```
 
-`UseTenantIdExtractor` sets the `IdempotencyOptions.TenantIdExtractor` delegate and takes priority over
-all default resolution strategies. Single-tenant applications can omit this configuration and rely on `Guid.Empty`.
+> [!CAUTION]
+> Never extract `TenantId` directly from an unauthenticated client header (such as `X-Tenant-ID`) unless an upstream API gateway strips external headers and injects a verified internal value. Doing so allows cross-tenant key spoofing. Single-tenant applications must explicitly opt into `options.AllowEmptyTenant = true`.
 
 ---
 

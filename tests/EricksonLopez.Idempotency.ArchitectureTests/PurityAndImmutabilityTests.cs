@@ -12,9 +12,6 @@ namespace EricksonLopez.Idempotency.ArchitectureTests;
 /// </summary>
 public sealed class PurityAndImmutabilityTests
 {
-    /// <summary>
-    /// Verifies that IdempotencyKey is a struct value object without public setters.
-    /// </summary>
     [Fact]
     public void IdempotencyKey_MustBe_ValueType_And_Immutable()
     {
@@ -28,9 +25,6 @@ public sealed class PurityAndImmutabilityTests
         }
     }
 
-    /// <summary>
-    /// Verifies that IdempotencyScope is a struct value object without public setters.
-    /// </summary>
     [Fact]
     public void IdempotencyScope_MustBe_ValueType_And_Immutable()
     {
@@ -44,9 +38,6 @@ public sealed class PurityAndImmutabilityTests
         }
     }
 
-    /// <summary>
-    /// Verifies that IIdempotencyStore is an interface.
-    /// </summary>
     [Fact]
     public void IIdempotencyStore_MustBe_Interface()
     {
@@ -54,9 +45,6 @@ public sealed class PurityAndImmutabilityTests
             because: "IIdempotencyStore is the core storage SPI interface.");
     }
 
-    /// <summary>
-    /// Verifies that CachedIdempotencyResponse is an immutable record class.
-    /// </summary>
     [Fact]
     public void CachedIdempotencyResponse_MustBe_ImmutableRecord()
     {
@@ -74,6 +62,69 @@ public sealed class PurityAndImmutabilityTests
                     m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
 
                 isInitOnly.Should().BeTrue($"Property '{prop.Name}' must be init-only or get-only.");
+            }
+        }
+    }
+
+    [Fact]
+    public void IdempotencyContext_MustBe_ImmutableRecord()
+    {
+        var type = typeof(IdempotencyContext);
+        type.IsClass.Should().BeTrue("IdempotencyContext must be a record class.");
+
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var prop in properties)
+        {
+            var setMethod = prop.GetSetMethod(nonPublic: false);
+            if (setMethod != null)
+            {
+                var isInitOnly = Array.Exists(
+                    setMethod.ReturnParameter.GetRequiredCustomModifiers(),
+                    m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
+
+                isInitOnly.Should().BeTrue($"Property '{prop.Name}' on IdempotencyContext must be init-only or get-only.");
+            }
+        }
+    }
+
+    [Fact]
+    public void ExecutionResponse_MustBe_ImmutableRecord()
+    {
+        var type = typeof(ExecutionResponse);
+        type.IsClass.Should().BeTrue("ExecutionResponse must be a record class.");
+
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var prop in properties)
+        {
+            var setMethod = prop.GetSetMethod(nonPublic: false);
+            if (setMethod != null)
+            {
+                var isInitOnly = Array.Exists(
+                    setMethod.ReturnParameter.GetRequiredCustomModifiers(),
+                    m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
+
+                isInitOnly.Should().BeTrue($"Property '{prop.Name}' on ExecutionResponse must be init-only or get-only.");
+            }
+        }
+    }
+
+    [Fact]
+    public void IdempotencyPipelineResult_MustBe_ImmutableRecord()
+    {
+        var type = typeof(IdempotencyPipelineResult);
+        type.IsClass.Should().BeTrue("IdempotencyPipelineResult must be a record class.");
+
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var prop in properties)
+        {
+            var setMethod = prop.GetSetMethod(nonPublic: false);
+            if (setMethod != null)
+            {
+                var isInitOnly = Array.Exists(
+                    setMethod.ReturnParameter.GetRequiredCustomModifiers(),
+                    m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
+
+                isInitOnly.Should().BeTrue($"Property '{prop.Name}' on IdempotencyPipelineResult must be init-only or get-only.");
             }
         }
     }

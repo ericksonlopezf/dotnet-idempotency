@@ -2,20 +2,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>EricksonLopez.Idempotency.Sqlite</RootNamespace>
     <AssemblyName>EricksonLopez.Idempotency.Sqlite</AssemblyName>
-    <Description>SQLite storage provider for EricksonLopez.Idempotency using Dapper, Microsoft.Data.Sqlite, and raw SQL.</Description>
-    <PackageTags>$(CommonPackageTags);sqlite;embedded-database;dapper;sql;native-aot</PackageTags>
+    <Description>SQLite storage provider for EricksonLopez.Idempotency using pure ADO.NET, Microsoft.Data.Sqlite, and raw SQL.</Description>
+    <PackageTags>$(CommonPackageTags);idempotency;sqlite;embedded-database;sql;persistence;native-aot</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EricksonLopez.Idempotency.Abstractions\EricksonLopez.Idempotency.Abstractions.csproj" />
-    <ProjectReference Include="..\EricksonLopez.Idempotency\EricksonLopez.Idempotency.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Dapper" />
+    <Compile Include="..\EricksonLopez.Idempotency\TransactionScopeHelper.cs" Link="Common\TransactionScopeHelper.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>

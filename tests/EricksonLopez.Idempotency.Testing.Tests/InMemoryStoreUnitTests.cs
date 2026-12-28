@@ -197,7 +197,7 @@ public sealed class InMemoryStoreUnitTests
     }
 
     [Fact]
-    public async Task CleanupExpiredRecordsAsync_RespectsBatchSizeAndOnlyPurgesExpired()
+    public async Task CleanupExpiredRecordsAsync_BatchSizeLimit_RespectsLimitAndOnlyPurgesExpired()
     {
         var store = new InMemoryIdempotencyStore();
         var tenantId = Guid.NewGuid();
@@ -231,7 +231,7 @@ public sealed class InMemoryStoreUnitTests
     }
 
     [Fact]
-    public async Task Clear_RemovesAllEntries()
+    public async Task Clear_PopulatedStore_RemovesAllEntries()
     {
         var store = new InMemoryIdempotencyStore();
         var tenantId = Guid.NewGuid();
@@ -410,6 +410,54 @@ public sealed class InMemoryStoreUnitTests
 
         var actCleanup = () => store.CleanupExpiredRecordsAsync(DateTimeOffset.UtcNow, 100, token);
         await actCleanup.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task MarkFailedAsync_And_MarkCompletedAsync_EnforceProcessingStatusGuard_PreventingCompletedRegression()
+    {
+        var store = new InMemoryIdempotencyStore();
+        var tenantId = Guid.NewGuid();
+        var key = new IdempotencyKey("inmem-tx-001-key");
+
+        var claim = await store.TryAcquireAsync(tenantId, "test", key, "fp-1", TimeSpan.FromMinutes(1), TimeSpan.FromDays(1));
+        var completed = await store.MarkCompletedAsync(
+            tenantId,
+            "test",
+            key,
+            claim.OwnerToken!.Value,
+            claim.ConcurrencyVersion!.Value,
+            200,
+            new Dictionary<string, string[]>(),
+            new byte[] { 1, 2 },
+            TimeSpan.FromDays(1));
+        completed.Should().BeTrue();
+
+        // Attempting to regress Completed -> Failed with matching ownerToken and concurrencyVersion must return false
+        var regressed = await store.MarkFailedAsync(
+            tenantId,
+            "test",
+            key,
+            claim.OwnerToken!.Value,
+            claim.ConcurrencyVersion!.Value);
+        regressed.Should().BeFalse();
+
+        // Attempting to re-complete an already Completed record must also return false
+        var recompleted = await store.MarkCompletedAsync(
+            tenantId,
+            "test",
+            key,
+            claim.OwnerToken!.Value,
+            claim.ConcurrencyVersion!.Value,
+            500,
+            new Dictionary<string, string[]>(),
+            new byte[] { 9 },
+            TimeSpan.FromDays(1));
+        recompleted.Should().BeFalse();
+
+        // Replay must still return the original 200 response
+        var replay = await store.TryAcquireAsync(tenantId, "test", key, "fp-1", TimeSpan.FromMinutes(1), TimeSpan.FromDays(1));
+        replay.Status.Should().Be(ClaimResultStatus.CompletedReplay);
+        replay.CachedResponse!.StatusCode.Should().Be(200);
     }
 
     private sealed class TestTimeProvider : TimeProvider

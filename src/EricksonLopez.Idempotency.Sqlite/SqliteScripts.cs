@@ -36,4 +36,14 @@ public static class SqliteScripts
         CREATE INDEX IF NOT EXISTS ix_idempotency_records_stale_processing 
             ON idempotency_records (lease_expires_at_utc, status);
         """;
+
+    /// <summary>
+    /// Gets recommended SQLite connection initialization pragmas enabling Write-Ahead Logging (WAL)
+    /// and a bounded busy timeout to prevent immediate <c>SQLITE_BUSY</c> errors under concurrent writes.
+    /// </summary>
+    public const string EnableWalPragmaScript = """
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA busy_timeout = 5000;
+        """;
 }

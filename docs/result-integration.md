@@ -1,7 +1,7 @@
 # Integration with EricksonLopez.Result
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -34,6 +34,20 @@ public static class IdempotencyErrors
         Error.Failure(
             code: "Idempotency.LeaseLost",
             description: $"Ownership lease for idempotency key '{key}' was lost before completion.");
+
+    public static Error StoreUnavailable(string key) =>
+        Error.Create(
+                code: "Idempotency.StoreUnavailable",
+                description: $"The idempotency store is temporarily unavailable while processing key '{key}'.")
+            .WithType(ErrorType.Infrastructure)
+            .Build();
+
+    public static Error InvalidKey(string key, string? reason = null) =>
+        Error.Validation(
+            code: "Idempotency.InvalidKey",
+            description: string.IsNullOrWhiteSpace(reason)
+                ? $"The idempotency key '{key}' is invalid."
+                : $"The idempotency key '{key}' is invalid: {reason}");
 }
 ```
 

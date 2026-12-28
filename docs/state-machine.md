@@ -1,7 +1,7 @@
 # Formal State Machine and Lifecycle
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -21,22 +21,22 @@ public enum IdempotencyStatus : byte
 ```mermaid
 stateDiagram-v2
     [*] --> NonExistent
-    NonExistent --> Processing : TryAcquireAsync (Atomic INSERT / CAS)
-    
+    NonExistent --> Processing : "TryAcquireAsync (Atomic INSERT / CAS)"
+
     state Processing {
         [*] --> LeaseActive
-        LeaseActive --> LeaseExpired : utcNow >= lease_expires_at
+        LeaseActive --> LeaseExpired : "utcNow >= lease_expires_at"
     }
-    
-    Processing --> Completed : MarkCompletedAsync (OwnerToken, Version, Payload)
-    Processing --> Failed : MarkFailedAsync (OwnerToken, Version)
-    
-    Processing --> Processing : Reclaim Zombie Lease (v <- v + 1)
-    Failed --> Processing : Retry Claim (StealLeaseSql, v <- v + 1)
-    
-    Completed --> Purged : CleanupExpiredRecordsAsync (retention_expires_at < utcNow)
+
+    Processing --> Completed : "MarkCompletedAsync (OwnerToken, Version, Payload)"
+    Processing --> Failed : "MarkFailedAsync (OwnerToken, Version)"
+
+    Processing --> Processing : "Reclaim Zombie Lease (v <- v + 1)"
+    Failed --> Processing : "Retry Claim (StealLeaseSql, v <- v + 1)"
+
+    Completed --> Purged : "CleanupExpiredRecordsAsync (retention_expires_at < utcNow)"
     Purged --> [*]
-    Completed --> [*] : Replay Cached Response
+    Completed --> [*] : "Replay Cached Response"
 ```
 
 ---

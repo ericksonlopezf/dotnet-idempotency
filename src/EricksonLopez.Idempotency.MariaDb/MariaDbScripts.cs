@@ -14,8 +14,8 @@ public static class MariaDbScripts
         CREATE TABLE IF NOT EXISTS idempotency_records (
             id UUID NOT NULL,
             tenant_id UUID NOT NULL,
-            scope VARCHAR(64) NOT NULL,
-            idempotency_key VARCHAR(128) NOT NULL,
+            scope VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            idempotency_key VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
             fingerprint VARCHAR(64) NOT NULL,
             status TINYINT NOT NULL, -- 1: Processing, 2: Completed, 3: Failed
             owner_token UUID NOT NULL,
@@ -30,6 +30,6 @@ public static class MariaDbScripts
             PRIMARY KEY (tenant_id, scope, idempotency_key),
             INDEX ix_idempotency_records_retention (retention_expires_at_utc, status),
             INDEX ix_idempotency_records_stale_processing (lease_expires_at_utc, status)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
         """;
 }

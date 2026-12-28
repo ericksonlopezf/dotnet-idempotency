@@ -1,7 +1,7 @@
 # Level 05: High Concurrency & Race Conditions
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -23,9 +23,10 @@ Without strict atomicity, all threads might check the database, find no complete
 
 `EricksonLopez.Idempotency` solves this via atomic database primitives:
 - **PostgreSQL**: `INSERT INTO idempotency_records (...) ON CONFLICT (tenant_id, scope, idempotency_key) DO NOTHING;`
-- **SQL Server**: `MERGE WITH (HOLDLOCK) / IF NOT EXISTS`
-- **MySQL / MariaDB**: `INSERT IGNORE INTO idempotency_records ...`
-- **SQLite**: `INSERT OR IGNORE INTO idempotency_records ...`
+- **SQL Server**: `IF NOT EXISTS (SELECT 1 FROM idempotency_records WITH (UPDLOCK, HOLDLOCK) ...) INSERT ...`
+- **MySQL / MariaDB**: `INSERT INTO idempotency_records (...)` + `MySqlException` `1062` duplicate-key catch + CAS `UPDATE`
+- **SQLite**: `INSERT INTO idempotency_records (...)` + `SqliteException` (`1555`/`2067`/`19`) constraint catch + CAS `UPDATE`
+- **Oracle**: `INSERT INTO idempotency_records (...)` + `ORA-00001` unique-violation catch + CAS `UPDATE`
 - **Redis**: Atomic Lua scripts with single-threaded Redis execution
 
 ### Guarantee

@@ -14,7 +14,9 @@ public class IdempotencyPipelineBenchmarks
     public sealed class OrderResponse
     {
         public string OrderId { get; set; } = "ord-9999";
+
         public decimal Total { get; set; } = 149.99m;
+
         public string Status { get; set; } = "Confirmed";
     }
 

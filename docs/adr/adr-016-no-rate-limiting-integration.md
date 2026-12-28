@@ -8,7 +8,7 @@ Rejected
 
 **Status**: Rejected (Permanent)  
 **Date**: 2026-08-27  
-**Author**: Erickson López  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
 **Tags**: rate-limiting, throttling, circuit-breaker, separation-of-concerns, single-responsibility
 
@@ -38,7 +38,7 @@ and it reduces the number of middleware components a consumer needs to configure
 
 ### 1. Separation of Concerns — Each library solves one problem
 
-The name says it all: `EricksonLopez.Idempotency` solves **exactly-once execution guarantees**.
+The name says it all: `EricksonLopez.Idempotency` solves **at-most-once side effects and effectively-once transactional execution guarantees**.
 Rate limiting solves **request frequency control**. These are orthogonal concerns with different:
 - Configuration models (limits, windows, policies)
 - Failure behaviors (429 vs. 409 vs. 503)
@@ -99,10 +99,16 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // Idempotency (EricksonLopez.Idempotency)
-builder.Services.AddAspNetCoreIdempotency(options => { ... });
+builder.Services.AddAspNetCoreIdempotency(options =>
+{
+    options.RequireIdempotencyKey = true;
+});
 
 // Resilience (EricksonLopez.Resilience / Polly)
-builder.Services.AddResiliencePipeline("store-pipeline", builder => { builder.AddCircuitBreaker(...); });
+builder.Services.AddResiliencePipeline("store-pipeline", pipeline =>
+{
+    pipeline.AddCircuitBreaker(new CircuitBreakerStrategyOptions());
+});
 
 // Pipeline order in middleware:
 app.UseRateLimiter();     // 1. Rate limiting first — reject before processing

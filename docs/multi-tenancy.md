@@ -1,7 +1,7 @@
 # Multi-Tenancy Isolation Architecture
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -22,30 +22,40 @@ Task<IdempotencyClaimResult> TryAcquireAsync(
     CancellationToken cancellationToken = default);
 ```
 
-In single-tenant deployments, `Guid.Empty` is used as the default tenant identifier.
+In single-tenant deployments, `Guid.Empty` is used as the tenant identifier ONLY when `options.AllowEmptyTenant = true` is explicitly configured (`AllowEmptyTenant` defaults to `false`, rejecting empty tenants with HTTP `401 Unauthorized` in ASP.NET Core and `InvalidOperationException` in Mediator).
 
 ---
 
 ## 2. Extraction from HTTP Context & Configurable Resolvers
 
-In `EricksonLopez.Idempotency.AspNetCore`, the tenant is extracted dynamically:
+In `EricksonLopez.Idempotency.AspNetCore`, place `app.UseAuthentication()` before `app.UseIdempotency()` so tenant identity is extracted from cryptographically verified principals:
 
 1. **Configurable Extractor**: Via `UseTenantIdExtractor` in `IdempotencyOptions`:
    ```csharp
    builder.Services.AddAspNetCoreIdempotency(options =>
    {
+       options.AllowEmptyTenant = false;
        options.UseTenantIdExtractor(httpContext =>
        {
-           // Custom resolution: header, route parameter, or custom tenancy context
-           if (httpContext.Request.Headers.TryGetValue("X-Tenant-ID", out var headerVal) &&
-               Guid.TryParse(headerVal, out var tenantId))
+           // Authoritative resolution from authenticated JWT claim or verified tenancy middleware
+           var claimVal = httpContext.User.FindFirst("tenant_id")?.Value;
+           if (claimVal is not null && Guid.TryParse(claimVal, out var tenantId))
            {
                return tenantId;
            }
+
+           if (httpContext.Items.TryGetValue("TenantId", out var item) && item is Guid verifiedTenantId)
+           {
+               return verifiedTenantId;
+           }
+
            return Guid.Empty;
        });
    });
    ```
+
+> [!WARNING]
+> Do **not** trust raw client-supplied HTTP headers (such as `X-Tenant-ID`) ahead of authenticated JWT claims; an attacker could spoof another tenant's `Guid` to probe or collide keys across tenants.
 
 2. **Default Fallback Resolution**:
    If no custom extractor is configured, the adapter automatically checks:

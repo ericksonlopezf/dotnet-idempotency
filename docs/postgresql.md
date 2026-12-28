@@ -1,7 +1,7 @@
-# PostgreSQL Persistence Architecture (Dapper & Npgsql)
+# PostgreSQL Persistence Architecture (Pure ADO.NET & Npgsql)
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -37,9 +37,9 @@ CREATE INDEX idx_idempotency_records_retention
 
 ---
 
-## 2. High-Throughput Dapper Parameterized Queries
+## 2. High-Throughput Pure ADO.NET Parameterized Queries
 
-`PostgreSqlIdempotencyStore` uses Dapper with strict parameterization to maximize database query plan caching:
+`PostgreSqlIdempotencyStore` uses Pure ADO.NET (`NpgsqlCommand` / `NpgsqlDataReader`) over `NpgsqlDataSource` with strict parameterization and database-authoritative `clock_timestamp()` timestamps to eliminate reflection and client clock skew:
 
 ```csharp
 private const string InsertCommandSql = """
@@ -49,7 +49,10 @@ private const string InsertCommandSql = """
     )
     VALUES (
         @Id, @TenantId, @Scope, @Key, @Fingerprint, 1,
-        @OwnerToken, 1, @Now, @LeaseExpiresAt, @RetentionExpiresAt
+        @OwnerToken, 1,
+        clock_timestamp(),
+        clock_timestamp() + (@LeaseDurationMs * INTERVAL '1 millisecond'),
+        clock_timestamp() + (@RetentionDurationSeconds * INTERVAL '1 second')
     )
     ON CONFLICT (tenant_id, scope, idempotency_key) DO NOTHING;
     """;
@@ -57,24 +60,26 @@ private const string InsertCommandSql = """
 
 ---
 
-## 3. High-Performance Batch Cleanup via CTID
+## 3. High-Performance Batch Cleanup via Partial Index CTE
 
-To avoid table locks and vacuum bloat during periodic purging of expired records:
+To avoid table locks and vacuum bloat during periodic purging of expired `Completed` records:
 
 ```sql
-DELETE FROM idempotency_records
-WHERE ctid IN (
-    SELECT ctid FROM idempotency_records
-    WHERE retention_expires_at_utc < @UtcNow
+WITH expired AS (
+    SELECT id FROM idempotency_records
+    WHERE status = 2 AND retention_expires_at_utc < clock_timestamp()
     LIMIT @BatchSize
-);
+)
+DELETE FROM idempotency_records
+USING expired
+WHERE idempotency_records.id = expired.id;
 ```
 
 ---
 
 ## 4. PostgreSQL Row-Level Security (RLS)
 
-The table includes `tenant_id UUID NOT NULL` in the composite primary key, enabling seamless integration with PostgreSQL Row-Level Security:
+The table includes `tenant_id UUID NOT NULL` in the composite primary key, enabling direct compatibility with PostgreSQL Row-Level Security:
 
 ```sql
 ALTER TABLE idempotency_records ENABLE ROW LEVEL SECURITY;
@@ -83,3 +88,5 @@ CREATE POLICY tenant_isolation_policy ON idempotency_records
     FOR ALL
     USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::UUID);
 ```
+
+When `PostgreSqlSessionContext` propagates session variables, `set_config` is strictly executed with `is_local = true` inside an active `DbTransaction`, guaranteeing that pooled `NpgsqlDataSource` connections never leak tenant session state across requests.

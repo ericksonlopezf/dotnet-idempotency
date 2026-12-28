@@ -1,6 +1,6 @@
 # Public API Inventory
 
-This document provides a comprehensive inventory of public types, interfaces, value structs, and extension methods exported by the `EricksonLopez.Idempotency` package ecosystem.
+This document provides a high-level summary of public types, interfaces, value structs, and extension methods exported by the `EricksonLopez.Idempotency` package ecosystem. For the exhaustive 9-column AST inventory (including every constructor, overload, property, operator, and Showcase mapping), see [docs/showcase/api-inventory.md](showcase/api-inventory.md).
 
 ---
 
@@ -17,19 +17,26 @@ This document provides a comprehensive inventory of public types, interfaces, va
 - `IIdempotentRequest`: Marker interface for Mediator/CQRS commands carrying idempotency keys.
 
 ### Value Structs & Records
-- `IdempotencyKey`: Readonly record struct wrapping `string Value`. Implements `IEquatable<IdempotencyKey>`, `IParsable<IdempotencyKey>`, `ISpanParsable<IdempotencyKey>`.
-- `IdempotencyScope`: Readonly record struct partitioning idempotency keys across business operations.
-- `IdempotencyClaimResult`: Immutable record encapsulating the result of a lease acquisition (`Status`, `OwnerToken`, `ConcurrencyVersion`, `CachedResponse`, `ConflictingFingerprint`).
-- `CachedIdempotencyResponse`: Immutable record holding cached response metadata (`StatusCode`, `ContentType`, `Headers`, `BodyBytes`, `CachedAtUtc`).
-- `IdempotencyContext`: Execution context containing tenant, scope, key, fingerprint, and lease tokens.
+- `IdempotencyKey`: Readonly record struct wrapping `string Value` (1–128 chars, no control characters). Implements `IEquatable<IdempotencyKey>`, `IComparable<IdempotencyKey>`, `IComparable`.
+- `IdempotencyScope`: Readonly record struct partitioning idempotency keys across business operations (1–64 chars, plus `ScopeHasher.Normalize`).
+- `IdempotencyClaimResult`: Immutable record encapsulating the result of a lease acquisition (`Status`, `OwnerToken`, `ConcurrencyVersion`, `CachedResponse`, `ExistingFingerprint`).
+- `CachedIdempotencyResponse`: Immutable record holding cached response metadata (`StatusCode`, `Headers`, `Body`).
+- `FallbackCacheEntry`: Immutable record storing bounded outage replay entries (`Fingerprint`, `StatusCode`, `Headers`, `Body`, `CreatedAtUtc`, `RetentionExpiresAtUtc`).
+- `ExecutionResponse` & `IdempotencyPipelineResult`: Protocol-agnostic execution payload and pipeline outcome models.
+- `IdempotencyContext`: Execution context containing tenant, scope, key, fingerprint, lease tokens, and optional shared transaction (`IDbConnection`/`IDbTransaction`/`ITransactionContext`).
+- `IdempotencyOptions`, `StoreResilienceOptions`, & `StoreFailureMode`: Core pipeline options and outage resilience policies (`FailClosedGraceful`, `FailOpenWithAudit`, `FallbackCache`).
+- `IFallbackCache` & `ITransactionContext`: Secondary SPIs for outage fallback caching and coordinated transaction commit/rollback.
 - `ClaimResultStatus`: Enum specifying claim outcomes (`AcquiredNew`, `AcquiredStale`, `CompletedReplay`, `InFlightConflict`, `FingerprintMismatch`).
-- `IdempotencyStatus`: Enum indicating persistent state (`Pending`, `Completed`, `Failed`).
+- `IdempotencyStatus`: Enum indicating persistent state (`Processing`, `Completed`, `Failed`).
+- `IdempotencyPipelineOutcome`: Enum specifying pipeline outcomes (`Executed`, `Replayed`, `InFlightConflict`, `FingerprintMismatch`, `UncachedFailure`).
+- `IdempotencyJsonContext` & `IdempotencyProblemDetails`: Source-generated AOT JSON metadata and RFC 9110 problem details record.
 
 ### Exceptions
 - `IdempotencyException`: Base exception for idempotency faults.
 - `IdempotencyConflictException`: Thrown when an identical operation is in-flight concurrently.
 - `IdempotencyFingerprintMismatchException`: Thrown when an idempotency key is reused with a different request payload.
-- `IdempotencyLeaseExpiredException`: Thrown when an operation execution exceeds the granted ownership lease.
+- `IdempotencyLeaseExpiredException`: Thrown when an operation execution exceeds the granted ownership lease or fails fencing validation.
+- `IdempotencyTransientException`: Exception thrown when a transient, retriable infrastructure failure occurs.
 
 ---
 
@@ -40,11 +47,11 @@ This document provides a comprehensive inventory of public types, interfaces, va
 - `DefaultIdempotencyPolicy`: Configurable policy based on `IdempotencyOptions`.
 - `IdempotencyFingerprintHasher`: Optimized static hashing engine utilizing SHA-256 with zero-allocation span buffers.
 - `SystemTextJsonIdempotencySerializer`: Reflection-free serializer for response caching.
-- `IdempotencyJsonContext`: Source-generated `JsonSerializerContext` for 100% Native AOT compatibility.
 - `AsyncLocalIdempotencyContextAccessor`: `AsyncLocal<T>`-backed implementation of `IIdempotencyContextAccessor`.
 - `IdempotencyDiagnostics`: OpenTelemetry instrumentation emitting `ActivitySource` traces and `Meter` metrics.
-- `IdempotencyProblemDetails`: Strongly typed RFC 9110 compliant problem details model for HTTP 400 and 409 idempotency errors.
-- `IdempotencyCleanupBackgroundService`: Periodic background worker purging expired idempotency records.
+- `MemoryFallbackCache`: Bounded, LOH-free `IFallbackCache` implementation for primary store outages.
+- `IdempotencyOptionsValidator`: Startup `IValidateOptions<IdempotencyOptions>` guard.
+- `IdempotencyCleanupOptions`: Configuration options (`Interval`, `BatchSize`, `MaxBatchesPerCycle`) for `AddIdempotencyCleanupService`.
 
 ### Dependency Injection
 - `ServiceCollectionExtensions`:
@@ -73,7 +80,7 @@ This document provides a comprehensive inventory of public types, interfaces, va
 
 ### Pipeline Behaviors & Contracts
 - `IIdempotentRequest`: Marker contract exposing `IdempotencyKey` and `TenantId`.
-- `IdempotencyPipelineBehavior<TRequest, TResponse>`: Struct-based pipeline behavior for `EricksonLopez.Mediator` enforcing effectively-once execution.
+- `IdempotencyPipelineBehavior<TRequest, TResponse>`: Scoped `sealed class` pipeline behavior for `EricksonLopez.Mediator` using struct `INext<TResponse>` continuations to enforce effectively-once execution.
 - `MediatorServiceCollectionExtensions`:
   - `AddMediatorIdempotency(IServiceCollection)`: Registers `IdempotencyPipelineBehavior` into mediator pipeline.
 
@@ -82,18 +89,19 @@ This document provides a comprehensive inventory of public types, interfaces, va
 ## 5. `EricksonLopez.Idempotency.Result`
 
 ### Functional Extensions & Errors
-- `IdempotencyResultExtensions`: Extensions bridging idempotency execution to `Result<T>` (`AsErrorResult<T>()`).
-- `IdempotencyErrors`: Factory methods producing structured `Error.Conflict` descriptors (`InFlightConflict`, `FingerprintMismatch`, `LeaseLost`).
+- `IdempotencyResultExtensions`: Extensions bridging idempotency execution (`IdempotencyClaimResult` and `IdempotencyPipelineResult`) to `Result` and `Result<T>` (`AsErrorResult()`, `AsErrorResult<T>()`).
+- `IdempotencyErrors`: Factory methods producing structured `Error` descriptors (`InFlightConflict`, `FingerprintMismatch`, `LeaseLost`, `StoreUnavailable`, `InvalidKey`).
+- `ResultJsonTypeInfoResolver`, `ResultJsonConverter`, `ResultValueJsonConverter<TValue>`: Reflection-free Native AOT serialization adapters for `Result` and `Result<T>`.
 
 ---
 
 ## 6. Storage Provider Packages
 
-- `EricksonLopez.Idempotency.PostgreSql`: PostgreSQL storage adapter using `NpgsqlDataSource`, Dapper, `ON CONFLICT (tenant_id, scope, idempotency_key) DO NOTHING`, and `ITransactionalIdempotencyStore`.
-- `EricksonLopez.Idempotency.SqlServer`: SQL Server storage adapter using `Microsoft.Data.SqlClient`, Dapper, `IF NOT EXISTS ... WITH (UPDLOCK, HOLDLOCK) INSERT`, and `ITransactionalIdempotencyStore`.
-- `EricksonLopez.Idempotency.MySql`: MySQL storage adapter using `MySqlConnector`, Dapper, atomic `INSERT IGNORE INTO`, and `ITransactionalIdempotencyStore`.
-- `EricksonLopez.Idempotency.MariaDb`: MariaDB storage adapter using `MySqlConnector`, Dapper, atomic `INSERT IGNORE INTO`, and `ITransactionalIdempotencyStore`.
-- `EricksonLopez.Idempotency.Oracle`: Oracle Database storage adapter using `Oracle.ManagedDataAccess.Core`, Dapper, `MERGE INTO ... USING DUAL`, and `ITransactionalIdempotencyStore`.
-- `EricksonLopez.Idempotency.Sqlite`: SQLite storage adapter using `Microsoft.Data.Sqlite`, Dapper, and atomic `INSERT OR IGNORE INTO`.
+- `EricksonLopez.Idempotency.PostgreSql`: PostgreSQL storage adapter using Pure ADO.NET (`NpgsqlDataSource`), `ON CONFLICT (tenant_id, scope, idempotency_key) DO NOTHING`, `PostgreSqlStorageOptions`, `PostgreSqlSessionContext` / `PostgreSqlSessionVariables` for transaction-local RLS propagation, and `ITransactionalIdempotencyStore`.
+- `EricksonLopez.Idempotency.SqlServer`: SQL Server storage adapter using Pure ADO.NET (`Microsoft.Data.SqlClient`), `IF NOT EXISTS ... WITH (UPDLOCK, HOLDLOCK) INSERT`, and `ITransactionalIdempotencyStore`.
+- `EricksonLopez.Idempotency.MySql`: MySQL storage adapter using Pure ADO.NET (`MySqlConnector`), plain `INSERT INTO` + `1062` duplicate-key catch + CAS `UPDATE`, and `ITransactionalIdempotencyStore`.
+- `EricksonLopez.Idempotency.MariaDb`: MariaDB storage adapter using Pure ADO.NET (`MySqlConnector`), native `UUID`, plain `INSERT INTO` + `1062` duplicate-key catch + CAS `UPDATE`, and `ITransactionalIdempotencyStore`.
+- `EricksonLopez.Idempotency.Oracle`: Oracle Database storage adapter using Pure ADO.NET (`Oracle.ManagedDataAccess.Core`), plain `INSERT INTO` + `ORA-00001` unique-violation catch + CAS `UPDATE`, and `ITransactionalIdempotencyStore`.
+- `EricksonLopez.Idempotency.Sqlite`: SQLite storage adapter using Pure ADO.NET (`Microsoft.Data.Sqlite`), plain `INSERT INTO` + constraint catch (`1555`/`2067`/`19`) + CAS `UPDATE`, and `ITransactionalIdempotencyStore`.
 - `EricksonLopez.Idempotency.Redis`: Distributed storage using `StackExchange.Redis` with atomic Lua scripts for acquisition and CAS transitions.
 - `EricksonLopez.Idempotency.Testing`: In-memory thread-safe `InMemoryIdempotencyStore` for unit and integration testing with `TimeProvider` injection and `Clear()` state reset.

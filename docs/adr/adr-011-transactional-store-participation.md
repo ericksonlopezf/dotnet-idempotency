@@ -8,7 +8,7 @@ Accepted
 
 **Status**: Accepted  
 **Date**: 2026-08-27  
-**Author**: Erickson López  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
 **Tags**: transaction, outbox, consistency, store, IDbConnection
 
@@ -37,7 +37,7 @@ If step 3 creates its own connection, the atomicity guarantee breaks:
 - Steps 1-2 can succeed (transaction committed)
 - Step 3 can fail (its own independent connection)
 - Result: domain operation succeeded + outbox enqueued, but idempotency record not persisted
-- On retry: the system re-executes the domain command (violating exactly-once semantics)
+- On retry: the system re-executes the domain command (violating effectively-once transactional semantics)
 
 This is a semantic correctness bug, not just a performance concern.
 
@@ -153,8 +153,9 @@ Add a secondary interface `ITransactionalIdempotencyStore : IIdempotencyStore` f
 3. ✅ `SqlServerIdempotencyStore` implements `ITransactionalIdempotencyStore` — same pattern.
 4. ✅ `MySqlIdempotencyStore` and `MariaDbIdempotencyStore` implement `ITransactionalIdempotencyStore` using `MySqlDataSource`.
 5. ✅ `OracleIdempotencyStore` implements `ITransactionalIdempotencyStore` using ODP.NET Core.
-6. ✅ `InMemoryIdempotencyStore` (Testing) implements `IIdempotencyStore` only — no DB transactions in-memory.
-7. ✅ `docs/transaction-integration.md` contains working code example.
+6. ✅ `SqliteIdempotencyStore` implements `ITransactionalIdempotencyStore` using `Microsoft.Data.Sqlite`.
+7. ✅ `InMemoryIdempotencyStore` (Testing) and `RedisIdempotencyStore` implement `IIdempotencyStore` only (no relational `IDbTransaction` boundary).
+8. ✅ `docs/transaction-integration.md` contains working code example verifying the `bool` fencing return value before `CommitAsync`.
 
 ---
 

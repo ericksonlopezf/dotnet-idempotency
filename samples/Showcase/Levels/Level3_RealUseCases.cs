@@ -9,22 +9,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates real-world use cases: payload fingerprint validation, policy evaluation,
-/// IdempotencyStatus enum lifecycle, CachedIdempotencyResponse access, and IdempotencyProblemDetails.
-/// </summary>
 public sealed class Level3RealUseCases : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 3 — Real Use Cases, Status Lifecycle & Problem Details";
 
-    /// <inheritdoc/>
     public string Description => "Fingerprint mismatch detection, IdempotencyStatus transitions, CachedIdempotencyResponse, IdempotencyProblemDetails, and DefaultIdempotencyPolicy evaluation.";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
-        // ─── Scenario 1: Payment Gateway — fingerprint mismatch detection ─────────
+        // Scenario 1: Payment Gateway — fingerprint mismatch detection
         Console.WriteLine("Scenario 1: Payment Processing Gateway — fingerprint mismatch detection");
 
         var store = new InMemoryIdempotencyStore();
@@ -73,13 +66,13 @@ public sealed class Level3RealUseCases : ILevel
             Console.WriteLine($"    ActualFingerprint:   {ex.ActualFingerprint?[..16]}...");
         }
 
-        // ─── Scenario 2: IdempotencyStatus enum lifecycle ─────────────────────────
+        // Scenario 2: IdempotencyStatus enum lifecycle
         Console.WriteLine("\nScenario 2: IdempotencyStatus enum — lifecycle states");
         Console.WriteLine($" -> Processing  ({(byte)IdempotencyStatus.Processing}): Operation is actively executing under a lease.");
         Console.WriteLine($" -> Completed   ({(byte)IdempotencyStatus.Completed}): Operation succeeded; result is immutable and cached.");
         Console.WriteLine($" -> Failed      ({(byte)IdempotencyStatus.Failed}):    Operation failed; eligible for retry depending on policy.");
 
-        // ─── Scenario 3: CachedIdempotencyResponse access via TryAcquireAsync ────
+        // Scenario 3: CachedIdempotencyResponse access via TryAcquireAsync
         Console.WriteLine("\nScenario 3: CachedIdempotencyResponse — accessing cached response after completion");
         var store2 = new InMemoryIdempotencyStore();
         var key2 = new IdempotencyKey("REPLAY-KEY-001");
@@ -116,7 +109,7 @@ public sealed class Level3RealUseCases : ILevel
             Console.WriteLine($"    Deserialized: TransactionId={deserialized?.TransactionId}, Amount={deserialized?.Amount}");
         }
 
-        // ─── Scenario 4: DefaultIdempotencyPolicy evaluation ──────────────────────
+        // Scenario 4: DefaultIdempotencyPolicy evaluation
         Console.WriteLine("\nScenario 4: DefaultIdempotencyPolicy — IsCacheableStatusCode evaluation");
         Console.WriteLine($" -> Is 200 OK cacheable:                 {policy.IsCacheableStatusCode(200)} (cached for future replay)");
         Console.WriteLine($" -> Is 201 Created cacheable:            {policy.IsCacheableStatusCode(201)} (cached for future replay)");
@@ -128,7 +121,7 @@ public sealed class Level3RealUseCases : ILevel
         Console.WriteLine($" -> LeaseDuration:                       {policy.LeaseDuration.TotalSeconds}s");
         Console.WriteLine($" -> RetentionDuration:                   {policy.RetentionDuration.TotalDays} days");
 
-        // ─── Scenario 5: IdempotencyProblemDetails (RFC 9110 problem details) ────
+        // Scenario 5: IdempotencyProblemDetails (RFC 9110 problem details)
         Console.WriteLine("\nScenario 5: IdempotencyProblemDetails — RFC 9110 problem detail payload");
 
         var conflictProblem = new IdempotencyProblemDetails(
@@ -151,11 +144,5 @@ public sealed class Level3RealUseCases : ILevel
         Console.WriteLine($"\n -> Mismatch Status: {mismatchProblem.Status}, Title: {mismatchProblem.Title}");
     }
 
-    /// <summary>
-    /// Represents the sample payment authorization outcome.
-    /// </summary>
-    /// <param name="TransactionId">The transaction identifier.</param>
-    /// <param name="Amount">The payment amount.</param>
-    /// <param name="Status">The payment authorization status.</param>
     public sealed record PaymentResult(string TransactionId, decimal Amount, string Status);
 }

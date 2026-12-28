@@ -119,6 +119,7 @@ public sealed class IdempotentEndpointFilterTests
         var filter = new IdempotentEndpointFilter(_store, _options);
 
         var httpContext = new DefaultHttpContext();
+        httpContext.Items["TenantId"] = Guid.Parse("11111111-1111-1111-1111-111111111111");
         httpContext.Request.Headers["Idempotency-Key"] = "k-filter-nonseek";
         httpContext.Request.Path = "/api/v1/items";
         httpContext.Request.Method = "POST";
@@ -413,6 +414,7 @@ public sealed class IdempotentEndpointFilterTests
     private static EndpointFilterInvocationContext CreateEndpointContext(string? key, string body)
     {
         var httpContext = new DefaultHttpContext();
+        httpContext.Items["TenantId"] = Guid.Parse("11111111-1111-1111-1111-111111111111");
         if (key != null)
         {
             httpContext.Request.Headers["Idempotency-Key"] = key;

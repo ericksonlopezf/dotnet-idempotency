@@ -1,7 +1,7 @@
 # Observability, OpenTelemetry & Distributed Tracing
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -26,8 +26,10 @@ Author: Erickson López (<ericksonlopezf@gmail.com>)
 | `idempotency.completed` | Counter | `{completed}` | Total operations successfully saved. | `scope` |
 | `idempotency.failed` | Counter | `{failed}` | Total operations marked failed. | `scope` |
 | `idempotency.fingerprint_mismatch` | Counter | `{mismatch}` | Total key reuse payload collisions. | `scope` |
+| `idempotency.lease_loss` | Counter | `{lease_loss}` | Total completions rejected because the execution lease was lost or stolen. | `scope` |
+| `idempotency.store_outage` | Counter | `{outage}` | Total primary idempotency store outages encountered. | `scope` |
 | `idempotency.duration` | Histogram | `ms` | End-to-end operation execution duration. | `scope` |
-| `idempotency.storage_latency` | Histogram | `ms` | Store interaction latency. | `operation` |
+| `idempotency.storage_latency` | Histogram | `ms` | Store interaction latency (`try_acquire`, `mark_completed`, `mark_failed`). | `operation` |
 
 ---
 
@@ -39,7 +41,10 @@ Every idempotent execution generates structured OpenTelemetry spans:
 Span: Idempotency.Execute
  ├── Tag: idempotency.scope = "payments"
  ├── Tag: idempotency.tenant_id = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+ ├── Tag: idempotency.key = "PAY-***988" (masked by default unless EnableSensitiveDataLogging = true)
+ ├── Tag: idempotency.status = "completed" / "replayed" / "conflict" / "fingerprint_mismatch" / "failed"
  ├── Tag: idempotency.replayed = true / false
+ ├── Tag: http.status_code = 200
  └── Status: Ok / Error
 ```
 

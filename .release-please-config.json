@@ -26,6 +26,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "release-as": "3.0.0",
       "package-name": "EricksonLopez.Idempotency",
       "skip-changelog": true,
       "component": "core"

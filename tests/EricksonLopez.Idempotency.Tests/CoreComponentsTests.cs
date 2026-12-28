@@ -95,7 +95,29 @@ public sealed class CoreComponentsTests
     }
 
     [Fact]
-    public void AsyncLocalIdempotencyContextAccessor_GetAndSetContext()
+    public void DefaultIdempotencyPolicy_CacheOnlySuccessResponses_HonorsOption()
+    {
+        var optionsTrue = new IdempotencyOptions { CacheOnlySuccessResponses = true };
+        var policyTrue = new DefaultIdempotencyPolicy(optionsTrue);
+
+        policyTrue.IsCacheableStatusCode(200).Should().BeTrue();
+        policyTrue.IsCacheableStatusCode(204).Should().BeTrue();
+        policyTrue.IsCacheableStatusCode(400).Should().BeFalse();
+        policyTrue.IsCacheableStatusCode(422).Should().BeFalse();
+        policyTrue.IsCacheableStatusCode(500).Should().BeFalse();
+
+        var optionsFalse = new IdempotencyOptions { CacheOnlySuccessResponses = false };
+        var policyFalse = new DefaultIdempotencyPolicy(optionsFalse);
+
+        policyFalse.IsCacheableStatusCode(200).Should().BeTrue();
+        policyFalse.IsCacheableStatusCode(204).Should().BeTrue();
+        policyFalse.IsCacheableStatusCode(400).Should().BeTrue();
+        policyFalse.IsCacheableStatusCode(422).Should().BeTrue();
+        policyFalse.IsCacheableStatusCode(500).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AsyncLocalIdempotencyContextAccessor_GetAndSet_PropagatesContext()
     {
         var accessor = new AsyncLocalIdempotencyContextAccessor();
         accessor.IdempotencyContext.Should().BeNull();
@@ -113,7 +135,7 @@ public sealed class CoreComponentsTests
     }
 
     [Fact]
-    public void IdempotencyProblemDetails_PropertiesAndEquality()
+    public void IdempotencyProblemDetails_Properties_PreserveValuesAndEquality()
     {
         var details = new IdempotencyProblemDetails("https://example.com/err", "Error Title", 409, "Detail text");
 
@@ -132,7 +154,7 @@ public sealed class CoreComponentsTests
     public void OpenTelemetryDiagnostics_RecordAllInstruments_AndValidateWithMeterListener()
     {
         IdempotencyDiagnostics.ServiceName.Should().Be("EricksonLopez.Idempotency");
-        IdempotencyDiagnostics.ServiceVersion.Should().Be("2.0.0");
+        IdempotencyDiagnostics.ServiceVersion.Should().Be("3.0.0");
         IdempotencyDiagnostics.ActivitySource.Should().NotBeNull();
         IdempotencyDiagnostics.Meter.Should().NotBeNull();
 

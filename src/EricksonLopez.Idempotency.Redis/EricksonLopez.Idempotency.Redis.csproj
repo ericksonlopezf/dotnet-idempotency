@@ -2,16 +2,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>EricksonLopez.Idempotency.Redis</RootNamespace>
     <AssemblyName>EricksonLopez.Idempotency.Redis</AssemblyName>
-    <Description>Redis storage provider for EricksonLopez.Idempotency using StackExchange.Redis with Lua scripts for atomic operations. Note: Redis guarantees are slightly weaker than SQL providers (no fencing tokens); see docs/adr/adr-013-no-idistributedcache-abstraction.md for details.</Description>
+    <Description>Redis storage provider for EricksonLopez.Idempotency using StackExchange.Redis with atomic Lua scripts enforcing owner_token and hash ver fencing while keys remain live within TTL. Subject to async primary-replica failover and lacks shared relational ACID transactions; see docs/adr/adr-013-no-idistributedcache-abstraction.md for details.</Description>
     <PackageTags>$(CommonPackageTags);redis;stackexchange-redis;lua-scripting;distributed-lock;native-aot</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EricksonLopez.Idempotency.Abstractions\EricksonLopez.Idempotency.Abstractions.csproj" />
-    <ProjectReference Include="..\EricksonLopez.Idempotency\EricksonLopez.Idempotency.csproj" />
   </ItemGroup>
 
   <ItemGroup>

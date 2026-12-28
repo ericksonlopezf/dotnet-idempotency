@@ -11,22 +11,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates high-concurrency race condition handling, in-flight conflict protection,
-/// InMemoryIdempotencyStore TimeProvider injection, Clear() method, and batch processing patterns.
-/// </summary>
 public sealed class Level5Processing : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 5 — High Concurrency, Race Conditions & Batch Processing";
 
-    /// <inheritdoc/>
     public string Description => "20-thread race simulation, InMemoryIdempotencyStore.Clear(), TimeProvider injection, and batch idempotency execution patterns.";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
-        // ─── 1. High-concurrency race condition ───────────────────────────────────
+        // 1. High-concurrency race condition
         Console.WriteLine("1. Simulating 20 concurrent client requests arriving simultaneously for key 'RACE-KEY-1'...");
 
         var store = new InMemoryIdempotencyStore();
@@ -82,7 +75,7 @@ public sealed class Level5Processing : ILevel
             Console.ResetColor();
         }
 
-        // ─── 2. InMemoryIdempotencyStore.Clear() ─────────────────────────────────
+        // 2. InMemoryIdempotencyStore.Clear()
         Console.WriteLine("\n2. InMemoryIdempotencyStore.Clear() — resetting state between test runs:");
 
         var storeForClear = new InMemoryIdempotencyStore();
@@ -97,7 +90,7 @@ public sealed class Level5Processing : ILevel
         var afterClear = await storeForClear.TryAcquireAsync(Guid.Empty, "test", clearKey, clearFp, TimeSpan.FromSeconds(30), TimeSpan.FromDays(1));
         Console.WriteLine($" -> After Clear:  Status={afterClear.Status} (should be AcquiredNew — record was wiped)");
 
-        // ─── 3. InMemoryIdempotencyStore with TimeProvider (deterministic tests) ──
+        // 3. InMemoryIdempotencyStore with TimeProvider (deterministic tests)
         Console.WriteLine("\n3. InMemoryIdempotencyStore(TimeProvider) — deterministic time control for unit tests:");
 
         // FakeTimeProvider allows instant TTL simulation without actual Task.Delay
@@ -126,7 +119,7 @@ public sealed class Level5Processing : ILevel
             Console.ResetColor();
         }
 
-        // ─── 4. Batch processing pattern ─────────────────────────────────────────
+        // 4. Batch processing pattern
         Console.WriteLine("\n4. Batch idempotency — processing N events each with their own unique key:");
 
         var batchStore = new InMemoryIdempotencyStore();
@@ -176,30 +169,17 @@ public sealed class Level5Processing : ILevel
         }
     }
 
-    /// <summary>
-    /// Represents the sample ticket booking outcome.
-    /// </summary>
-    /// <param name="TicketId">The unique ticket identifier.</param>
-    /// <param name="Status">The booking confirmation status.</param>
     public sealed record TicketResult(string TicketId, string Status);
 
-    /// <summary>
-    /// A minimal fake TimeProvider for deterministic time manipulation in the showcase.
-    /// </summary>
     public sealed class FakeTimeProvider : TimeProvider
     {
         private DateTimeOffset _utcNow;
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="FakeTimeProvider"/> class.
-        /// </summary>
-        /// <param name="initialUtcNow">The initial UTC timestamp.</param>
         public FakeTimeProvider(DateTimeOffset initialUtcNow)
         {
             _utcNow = initialUtcNow;
         }
 
-        /// <inheritdoc/>
         public override DateTimeOffset GetUtcNow() => _utcNow;
 
         /// <summary>

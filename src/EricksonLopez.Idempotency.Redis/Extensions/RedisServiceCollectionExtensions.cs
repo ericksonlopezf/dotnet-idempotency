@@ -33,12 +33,14 @@ public static class RedisServiceCollectionExtensions
     /// </code>
     /// </para>
     /// <para>
-    /// <b>Important</b>: The Redis provider offers slightly weaker correctness guarantees than the SQL
-    /// providers due to the absence of true fencing tokens. For critical financial operations, prefer
+    /// Important: The Redis provider enforces <c>owner_token</c> and Lua hash <c>ver</c> (<c>concurrency_version</c>)
+    /// fencing while keys remain live within their TTL, but cannot participate in shared relational ACID transactions
+    /// (<see cref="ITransactionalIdempotencyStore"/>) and is subject to asynchronous primary-replica failover and
+    /// <c>maxmemory</c> eviction. For critical financial operations requiring shared ACID transactions, prefer
     /// the SQL providers (PostgreSQL, SQL Server). See ADR-013 for the full analysis.
     /// </para>
     /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddRedisIdempotency(
         this IServiceCollection services,
         Action<RedisIdempotencyOptions>? configure = null)
@@ -62,7 +64,7 @@ public static class RedisServiceCollectionExtensions
     /// <param name="connectionString">The Redis connection string (e.g., <c>"localhost:6379"</c>).</param>
     /// <param name="configure">An optional delegate to configure <see cref="RedisIdempotencyOptions"/>.</param>
     /// <returns>The same service collection instance for method chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="connectionString"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="connectionString"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddRedisIdempotency(
         this IServiceCollection services,
         string connectionString,

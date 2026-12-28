@@ -12,12 +12,12 @@ By participating in this project, you agree to abide by the [Code of Conduct](CO
 
 ## 2. Development Prerequisites
 
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (`10.0.x` or later — installs toolsets to build `net8.0`, `net9.0`, and `net10.0` targets)
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (`10.0.100` or later — pinned via `global.json` to build `net10.0` targets)
 - Git 2.40+
 - Optional: Docker / Testcontainers (for running local integration tests against PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, and Redis)
 - IDE: Visual Studio 2022+, Visual Studio Code (with C# Dev Kit), or JetBrains Rider
 
-> **Note**: No `global.json` is present in this repository. The build requires the latest `10.0.x` SDK toolchain to compile all three target frameworks (`net8.0`, `net9.0`, `net10.0`).
+> **Note**: `global.json` pins the .NET 10 SDK baseline (`10.0.100`, `rollForward: latestFeature`, `allowPrerelease: false`) to compile all pure `net10.0` projects deterministically.
 
 ---
 
@@ -129,11 +129,13 @@ pwsh -File scripts/verify-compliance.ps1
    - Validate trimming safety using `dotnet publish -c Release -r linux-x64 /p:PublishAot=true`.
 2. **Clean Architecture Isolation**:
    - `EricksonLopez.Idempotency.Abstractions` must have **zero external dependencies**.
-   - Storage adapters in `Infrastructure` implement `IIdempotencyStore` using parameterized queries and atomic dialect constructs (`ON CONFLICT DO NOTHING`, `INSERT IGNORE`, `MERGE`).
-3. **XML Documentation**:
-   - Every public class, struct, record, enum, interface, method, and property must have complete XML documentation (`/// <summary>`, `<param>`, `<returns>`, `<exception>`).
-4. **Header Invariant**:
-   - Every source file must begin with `// Copyright © Erickson Lopez. MIT License.`
+   - Storage adapters in `Infrastructure` implement `IIdempotencyStore` using parameterized queries and atomic dialect constructs (`ON CONFLICT DO NOTHING`, `IF NOT EXISTS ... WITH (UPDLOCK, HOLDLOCK)`, or `INSERT INTO` + unique-violation catch + CAS `UPDATE`).
+3. **XML Documentation & Explicit Imports**:
+   - Every public class, struct, record, enum, interface, method, and property must have complete XML documentation (`/// <summary>`, `<param>`, `<returns>`, `<exception>`) with zero `CS1591` warnings.
+   - `<ImplicitUsings>disable</ImplicitUsings>` and `<Nullable>enable</Nullable>` are mandatory across all projects.
+4. **Header & Test Naming Invariants**:
+   - Every source file must begin with `// Copyright © Erickson Lopez. MIT License.` (ASCII `Erickson Lopez`).
+   - Test methods follow the Roy Osherove naming convention `Method_Scenario_Result` (`ADR-038`).
 
 ---
 
@@ -154,7 +156,7 @@ pwsh -File scripts/verify-compliance.ps1
    - `test(mediator): add cancellation token pipeline tests`
 3. **Pull Request Checklist**:
    - [ ] Verified against `.github/PULL_REQUEST_TEMPLATE.md`.
-   - [ ] All 31 solution projects compile cleanly with 0 warnings (`dotnet build EricksonLopez.Idempotency.slnx -c Release`).
+   - [ ] All 32 solution projects compile cleanly with 0 warnings (`dotnet build EricksonLopez.Idempotency.slnx -c Release`).
    - [ ] Unit and architecture tests pass (`dotnet test EricksonLopez.Idempotency.slnx -c Release`).
    - [ ] Native AOT compatibility verified (AOT smoke test passes).
    - [ ] Repository compliance passes (`pwsh -File scripts/verify-compliance.ps1`).

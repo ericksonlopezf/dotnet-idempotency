@@ -1,7 +1,7 @@
-# Integration with EricksonLopez.Resilience
+# Transport & Storage Resilience Integration
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -9,7 +9,9 @@ Author: Erickson López (<ericksonlopezf@gmail.com>)
 
 > **Retry must repeat the same logical operation; it must never spawn duplicate side-effects.**
 
-When combining `EricksonLopez.Resilience` (Polly-based retries, hedging, circuit breakers) with `EricksonLopez.Idempotency`:
+When combining standard .NET resilience pipelines (`Microsoft.Extensions.Resilience`, Polly) with `EricksonLopez.Idempotency` (without requiring any external resilience NuGet dependency):
+- **Retryable HTTP Outcomes**: Retry `503 Service Unavailable` (respecting `Retry-After`) and `409 Conflict` **only when** a `Retry-After` header is present (`Operation In Flight`).
+- **Non-Retryable HTTP Outcomes**: Never retry `409 Conflict` when `Retry-After` is absent (`Idempotency Key Conflict` / payload fingerprint mismatch) or `400 Bad Request`.
 
 ---
 

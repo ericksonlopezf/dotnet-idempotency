@@ -1,13 +1,13 @@
 # Level 01: Quick Start & Primitives
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
 ## 1. Overview
 
-Level 01 demonstrates the core primitives of `EricksonLopez.Idempotency` and the minimal code required to execute an operation with guaranteed exactly-once semantics.
+Level 01 demonstrates the core primitives of `EricksonLopez.Idempotency` and the minimal code required to execute an operation with at-most-once side effects (and effectively-once semantics within a shared ACID transaction and retention window).
 
 ---
 

@@ -1,7 +1,7 @@
 # Response Capturing & Replay Mechanics
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -19,37 +19,39 @@ To ensure client fidelity, the cached response captures:
 
 ## 2. In-Memory Stream Interception in ASP.NET Core
 
-In `IdempotencyMiddleware` and `IdempotentEndpointFilter`, response capturing is performed safely by substituting the response stream:
+In `IdempotencyMiddleware` and `IdempotentEndpointFilter`, response capturing is bounded by `IdempotencyOptions.MaxResponseBodySizeBytes` using `BoundedResponseCaptureStream`. Once buffered writes exceed the limit, `BoundedResponseCaptureStream` flushes the buffer to the underlying `HttpResponse.Body`, clears internal memory, and streams remaining bytes directly in pass-through mode (skipping body caching to prevent LOH/OOM pressure):
 
 ```csharp
 var originalBodyStream = context.Response.Body;
-using var capturedStream = new MemoryStream();
+await using var capturedStream = new BoundedResponseCaptureStream(
+    originalBodyStream,
+    options.MaxResponseBodySizeBytes);
 context.Response.Body = capturedStream;
 
 try
 {
     await _next(context).ConfigureAwait(false);
+    await capturedStream.FlushToTargetAsync(context.RequestAborted).ConfigureAwait(false);
 
-    capturedStream.Position = 0;
-    var responseBytes = capturedStream.ToArray();
-    capturedStream.Position = 0;
-    await capturedStream.CopyToAsync(originalBodyStream, context.RequestAborted).ConfigureAwait(false);
+    if (!capturedStream.LimitExceeded)
+    {
+        var responseBytes = capturedStream.GetCapturedMemory();
+        var headersToPersist = context.Response.Headers
+            .Where(h => !h.Key.StartsWith(':') && options.IsHeaderCacheable(h.Key))
+            .ToDictionary(h => h.Key, h => h.Value.Select(v => v ?? string.Empty).ToArray());
 
-    var headersToPersist = context.Response.Headers
-        .Where(h => !h.Key.StartsWith(':') && !h.Key.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
-        .ToDictionary(h => h.Key, h => h.Value.Select(v => v ?? string.Empty).ToArray());
-
-    await store.MarkCompletedAsync(
-        tenantId,
-        scope,
-        key,
-        claim.OwnerToken!.Value,
-        claim.ConcurrencyVersion!.Value,
-        context.Response.StatusCode,
-        headersToPersist,
-        responseBytes,
-        retentionDuration,
-        CancellationToken.None).ConfigureAwait(false);
+        await store.MarkCompletedAsync(
+            tenantId,
+            scope,
+            key,
+            claim.OwnerToken!.Value,
+            claim.ConcurrencyVersion!.Value,
+            context.Response.StatusCode,
+            headersToPersist,
+            responseBytes,
+            retentionDuration,
+            CancellationToken.None).ConfigureAwait(false);
+    }
 }
 finally
 {

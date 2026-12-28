@@ -1,7 +1,7 @@
 # Extension Points & SPI Reference
 
 // Copyright © Erickson Lopez. MIT License.  
-Author: Erickson López (<ericksonlopezf@gmail.com>)
+Author: Erickson Lopez (<ericksonlopezf@gmail.com>)
 
 ---
 
@@ -191,7 +191,10 @@ No additional registration is required.
 
 ```csharp
 // IIdempotencyContextAccessor is registered automatically:
-builder.Services.AddIdempotencyCore(options => { ... });
+builder.Services.AddIdempotencyCore(options =>
+{
+    options.DefaultLeaseDuration = TimeSpan.FromSeconds(30);
+});
 
 // Inject directly:
 public class MyService(IIdempotencyContextAccessor accessor) { }

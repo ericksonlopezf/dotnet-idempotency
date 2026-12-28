@@ -7,22 +7,15 @@ using EricksonLopez.Idempotency.Testing;
 
 namespace EricksonLopez.Idempotency.Showcase.Levels;
 
-/// <summary>
-/// Demonstrates multi-tenant key isolation, horizontal scaling invariants,
-/// background TTL batch cleanup, and performance guidance for distributed deployments.
-/// </summary>
 public sealed class Level7Scalability : ILevel
 {
-    /// <inheritdoc/>
     public string Name => "Level 7 — Multi-Tenancy Partitioning, TTL Cleanup & Horizontal Scaling";
 
-    /// <inheritdoc/>
     public string Description => "Tenant isolation (Tenant A vs Tenant B) with the same key, batch cleanup, horizontal scaling invariants, and throughput guidance.";
 
-    /// <inheritdoc/>
     public async Task ExecuteAsync()
     {
-        // ─── 1. Multi-Tenant Key Isolation ────────────────────────────────────────
+        // 1. Multi-Tenant Key Isolation
         Console.WriteLine("1. Multi-Tenant Key Isolation:");
 
         var store = new InMemoryIdempotencyStore();
@@ -31,14 +24,15 @@ public sealed class Level7Scalability : ILevel
         var tenantBeta = Guid.NewGuid();
 
         var payload = Encoding.UTF8.GetBytes("{\"amount\":100}");
-        var fp = IdempotencyFingerprintHasher.Compute("POST", "invoices", "tenant-alpha", null, payload);
+        var fpAlpha = IdempotencyFingerprintHasher.Compute("POST", "invoices", tenantAlpha.ToString(), null, payload);
+        var fpBeta = IdempotencyFingerprintHasher.Compute("POST", "invoices", tenantBeta.ToString(), null, payload);
 
         // Tenant Alpha acquires key
-        var claimAlpha = await store.TryAcquireAsync(tenantAlpha, "invoices", sharedKey, fp, TimeSpan.FromMinutes(1), TimeSpan.FromDays(7));
+        var claimAlpha = await store.TryAcquireAsync(tenantAlpha, "invoices", sharedKey, fpAlpha, TimeSpan.FromMinutes(1), TimeSpan.FromDays(7));
         Console.WriteLine($" -> Tenant Alpha acquire 'INVOICE-001': {claimAlpha.Status} (OwnerToken: {claimAlpha.OwnerToken?.ToString()[..8]}...)");
 
         // Tenant Beta acquires SAME key without colliding with Tenant Alpha
-        var claimBeta = await store.TryAcquireAsync(tenantBeta, "invoices", sharedKey, fp, TimeSpan.FromMinutes(1), TimeSpan.FromDays(7));
+        var claimBeta = await store.TryAcquireAsync(tenantBeta, "invoices", sharedKey, fpBeta, TimeSpan.FromMinutes(1), TimeSpan.FromDays(7));
         Console.WriteLine($" -> Tenant Beta  acquire 'INVOICE-001': {claimBeta.Status} (OwnerToken: {claimBeta.OwnerToken?.ToString()[..8]}...)");
 
         if (claimAlpha.Status == ClaimResultStatus.AcquiredNew && claimBeta.Status == ClaimResultStatus.AcquiredNew)
@@ -54,22 +48,28 @@ public sealed class Level7Scalability : ILevel
         Console.WriteLine($"   -> Beta  record: '{tenantBeta:D}:invoices:INVOICE-001'");
         Console.WriteLine("   -> Different tenantId prefix guarantees full partition isolation.");
 
-        // ─── 2. Scope-Level Isolation ─────────────────────────────────────────────
+        // 2. Scope-Level Isolation
         Console.WriteLine("\n2. Scope-Level Isolation — same key, different functional scopes:");
 
         var sameKey = new IdempotencyKey("OP-12345");
         var scopeA = "orders";
         var scopeB = "payments";
-        var sameFp = IdempotencyFingerprintHasher.Compute("POST", scopeA, Guid.Empty.ToString(), null, []);
+        var fpScopeA = IdempotencyFingerprintHasher.Compute("POST", scopeA, Guid.Empty.ToString(), null, []);
+        var fpScopeB = IdempotencyFingerprintHasher.Compute("POST", scopeB, Guid.Empty.ToString(), null, []);
 
-        var claimScopeA = await store.TryAcquireAsync(Guid.Empty, scopeA, sameKey, sameFp, TimeSpan.FromSeconds(30), TimeSpan.FromDays(7));
-        var claimScopeB = await store.TryAcquireAsync(Guid.Empty, scopeB, sameKey, sameFp, TimeSpan.FromSeconds(30), TimeSpan.FromDays(7));
+        var claimScopeA = await store.TryAcquireAsync(Guid.Empty, scopeA, sameKey, fpScopeA, TimeSpan.FromSeconds(30), TimeSpan.FromDays(7));
+        var claimScopeB = await store.TryAcquireAsync(Guid.Empty, scopeB, sameKey, fpScopeB, TimeSpan.FromSeconds(30), TimeSpan.FromDays(7));
 
         Console.WriteLine($" -> '{scopeA}' scope acquire: {claimScopeA.Status}");
         Console.WriteLine($" -> '{scopeB}' scope acquire: {claimScopeB.Status}");
         Console.WriteLine("   Both AcquiredNew — scope is part of the composite key.");
 
-        // ─── 3. Background TTL Batch Cleanup ─────────────────────────────────────
+        var longScopeRaw = "enterprise-billing/v2/regions/latam/subscriptions/recurring-invoices-settlement-workflow";
+        var normalizedScopeString = ScopeHasher.Normalize(longScopeRaw);
+        var normalizedScopeVo = IdempotencyScope.CreateNormalized(longScopeRaw);
+        Console.WriteLine($" -> ScopeHasher.Normalize (>64 chars -> SHA-256 64-char hex): '{normalizedScopeString[..16]}...' (Length={normalizedScopeVo.Value.Length})");
+
+        // 3. Background TTL Batch Cleanup
         Console.WriteLine("\n3. Background TTL Batch Cleanup — CleanupExpiredRecordsAsync:");
 
         var cleanupStore = new InMemoryIdempotencyStore();
@@ -88,7 +88,7 @@ public sealed class Level7Scalability : ILevel
         Console.WriteLine($" -> Inserted 5 records with 1ms retention");
         Console.WriteLine($" -> CleanupExpiredRecordsAsync(futureDate, batchSize=100): purged {deletedCount} record(s)");
 
-        // ─── 4. Horizontal Scaling Invariants ─────────────────────────────────────
+        // 4. Horizontal Scaling Invariants
         Console.WriteLine("\n4. Horizontal Scaling Invariants — design guarantees for multi-instance deployments:");
         Console.WriteLine(@"
    Multi-instance safety requires a shared external store (not InMemoryIdempotencyStore):

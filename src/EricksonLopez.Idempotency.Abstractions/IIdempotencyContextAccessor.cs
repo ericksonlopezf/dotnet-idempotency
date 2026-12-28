@@ -3,7 +3,7 @@
 namespace EricksonLopez.Idempotency;
 
 /// <summary>
-/// Provides access to the current <see cref="IdempotencyContext"/>.
+/// Defines a contract for accessing the current <see cref="IdempotencyContext"/> across execution flows.
 /// </summary>
 public interface IIdempotencyContextAccessor
 {

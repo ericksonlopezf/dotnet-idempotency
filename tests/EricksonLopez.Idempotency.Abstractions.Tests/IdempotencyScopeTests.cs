@@ -8,7 +8,7 @@ namespace EricksonLopez.Idempotency.Abstractions.Tests;
 public sealed class IdempotencyScopeTests
 {
     [Fact]
-    public void Default_HasExpectedValue()
+    public void Default_StaticProperty_HasExpectedValue()
     {
         IdempotencyScope.Default.Value.Should().Be("default");
         IdempotencyScope.Default.ToString().Should().Be("default");
@@ -104,7 +104,7 @@ public sealed class IdempotencyScopeTests
     }
 
     [Fact]
-    public void EqualityAndHashCode_WorkDeterministically()
+    public void EqualityAndHashCode_SameAndDifferentValues_WorkDeterministically()
     {
         var scope1 = new IdempotencyScope("my-scope");
         var scope2 = new IdempotencyScope("my-scope");
@@ -126,7 +126,7 @@ public sealed class IdempotencyScopeTests
     }
 
     [Fact]
-    public void ComparisonOperators_WorkDeterministically()
+    public void ComparisonOperators_OrderedValues_WorkDeterministically()
     {
         var scopeA = new IdempotencyScope("aaa");
         var scopeB = new IdempotencyScope("bbb");
@@ -148,16 +148,18 @@ public sealed class IdempotencyScopeTests
     }
 
     [Fact]
-    public void Comparison_IsCaseInsensitive()
+    public void Comparison_IsCaseSensitive_ConsistentWithEquals()
     {
         var scopeLower = new IdempotencyScope("test-scope");
         var scopeUpper = new IdempotencyScope("TEST-SCOPE");
 
-        scopeLower.CompareTo(scopeUpper).Should().Be(0);
+        scopeLower.CompareTo(scopeUpper).Should().NotBe(0);
+        (scopeLower == scopeUpper).Should().BeFalse();
+        scopeLower.Equals(scopeUpper).Should().BeFalse();
     }
 
     [Fact]
-    public void CompareToObject_WorksCorrectly()
+    public void CompareToObject_VariousInputs_WorksCorrectly()
     {
         var scopeA = new IdempotencyScope("aaa");
         var scopeB = new IdempotencyScope("bbb");

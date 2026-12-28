@@ -2,6 +2,7 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace EricksonLopez.Idempotency;
 
@@ -11,24 +12,48 @@ namespace EricksonLopez.Idempotency;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers core idempotency abstractions, context accessors, serializers, and execution engines in the specified service collection.
+    /// Registers core idempotency abstractions, context accessors, serializers, fallback caches, and execution engines in the specified service collection.
     /// </summary>
     /// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
     /// <param name="configure">An optional delegate to configure <see cref="IdempotencyOptions"/>.</param>
     /// <returns>The same service collection instance for method chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddIdempotencyCore(
         this IServiceCollection services,
         Action<IdempotencyOptions>? configure = null)
     {
-        var options = new IdempotencyOptions();
-        configure?.Invoke(options);
+        ArgumentNullException.ThrowIfNull(services);
 
-        services.TryAddSingleton(options);
+        services.AddOptions();
+        if (configure != null)
+        {
+            var eagerProbe = new IdempotencyOptions();
+            configure(eagerProbe);
+            services.Configure(configure);
+        }
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<IdempotencyOptions>, IdempotencyOptionsValidator>());
+        services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<IdempotencyOptions>>().Value);
         services.TryAddSingleton<IIdempotencyPolicy, DefaultIdempotencyPolicy>();
         services.TryAddSingleton<IIdempotencyFingerprintGenerator, IdempotencyFingerprintHasher>();
-        services.TryAddSingleton<IIdempotencySerializer, SystemTextJsonIdempotencySerializer>();
+        services.TryAddSingleton<IIdempotencySerializer>(sp =>
+            SystemTextJsonIdempotencySerializer.Create(sp.GetService<IdempotencyOptions>()));
         services.TryAddSingleton<IIdempotencyContextAccessor, AsyncLocalIdempotencyContextAccessor>();
-        services.TryAddScoped<IdempotencyEngine>();
+        services.TryAddSingleton<IFallbackCache>(sp =>
+            new MemoryFallbackCache(sp.GetRequiredService<IOptions<IdempotencyOptions>>(), sp.GetService<TimeProvider>()));
+        services.TryAddScoped(sp =>
+        {
+            var store = sp.GetRequiredService<IIdempotencyStore>();
+            var policy = sp.GetRequiredService<IIdempotencyPolicy>();
+            var serializer = sp.GetRequiredService<IIdempotencySerializer>();
+            var accessor = sp.GetRequiredService<IIdempotencyContextAccessor>();
+            var logger = sp.GetService<Microsoft.Extensions.Logging.ILogger<IdempotencyEngine>>()
+                ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<IdempotencyEngine>.Instance;
+            var fallbackCache = sp.GetService<IFallbackCache>();
+            var options = sp.GetService<IdempotencyOptions>();
+            var timeProvider = sp.GetService<TimeProvider>();
+            return new IdempotencyEngine(store, policy, serializer, accessor, logger, fallbackCache, options, timeProvider);
+        });
 
         return services;
     }
@@ -39,27 +64,7 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The <see cref="IServiceCollection"/> to add the service to.</param>
     /// <param name="configure">An optional delegate to configure <see cref="IdempotencyCleanupOptions"/>.</param>
     /// <returns>The same service collection instance for method chaining.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
-    /// <remarks>
-    /// <para>
-    /// This service must be registered alongside a concrete <see cref="IIdempotencyStore"/> implementation.
-    /// Calling this method without a registered store will cause a startup exception.
-    /// </para>
-    /// <para>
-    /// The cleanup service is entirely opt-in and is NOT registered by <see cref="AddIdempotencyCore"/>.
-    /// </para>
-    /// <example>
-    /// <code>
-    /// services.AddIdempotencyCore(options => { ... });
-    /// services.AddPostgreSqlIdempotencyStore();
-    /// services.AddIdempotencyCleanupService(cleanup =>
-    /// {
-    ///     cleanup.Interval = TimeSpan.FromHours(6);
-    ///     cleanup.BatchSize = 500;
-    /// });
-    /// </code>
-    /// </example>
-    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddIdempotencyCleanupService(
         this IServiceCollection services,
         Action<IdempotencyCleanupOptions>? configure = null)

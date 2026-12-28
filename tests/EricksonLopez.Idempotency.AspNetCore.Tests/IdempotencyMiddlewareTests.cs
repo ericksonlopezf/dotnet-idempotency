@@ -29,7 +29,7 @@ public sealed class IdempotencyMiddlewareTests
     }
 
     [Fact]
-    public void ExtractTenantId_EvaluatesAllResolutionStrategies()
+    public void ExtractTenantId_HttpContext_EvaluatesAllResolutionStrategies()
     {
         var options = new IdempotencyOptions();
 
@@ -224,6 +224,7 @@ public sealed class IdempotencyMiddlewareTests
         });
 
         var context = new DefaultHttpContext();
+        context.Items["TenantId"] = Guid.Parse("11111111-1111-1111-1111-111111111111");
         context.Request.Headers["Idempotency-Key"] = "k-non-seekable";
         context.Request.Path = "/api/v1/payments";
         context.Request.Method = "POST";
@@ -584,6 +585,7 @@ public sealed class IdempotencyMiddlewareTests
     private static DefaultHttpContext CreateContext(string? key, string body)
     {
         var context = new DefaultHttpContext();
+        context.Items["TenantId"] = Guid.Parse("11111111-1111-1111-1111-111111111111");
         if (key != null)
         {
             context.Request.Headers["Idempotency-Key"] = key;

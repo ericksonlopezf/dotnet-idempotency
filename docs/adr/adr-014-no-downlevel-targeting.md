@@ -1,81 +1,69 @@
-# ADR-014: Modern Target Frameworks Policy (net8.0;net9.0;net10.0) and Legacy Down-Level Rejection
+# ADR-014: Pure .NET 10 LTS Target Framework Policy (`net10.0`) and Legacy Down-Level Rejection
 
 ## Status
 Accepted
 
 ## Date
-2026-08-27
+2026-12-20
 
-**Status**: Accepted (Permanent Policy)  
-**Date**: 2026-08-27  
-**Author**: Erickson López  
+**Status**: Accepted (Permanent Policy — v3.0.0 Baseline)  
+**Date**: 2026-12-20  
+**Author**: Erickson Lopez  
 **Deciders**: Architecture Team  
-**Tags**: target-framework, net8, net9, net10, native-aot, backwards-compatibility
+**Tags**: target-framework, net10, lts, csharp-14, native-aot, backwards-compatibility
 
 ---
 
 ## Context
 
-Community members and enterprise evaluators require clarity regarding target framework support for `EricksonLopez.Idempotency`:
+Enterprise evaluators and ecosystem consumers require deterministic clarity regarding the runtime baseline for `EricksonLopez.Idempotency`:
 
 1. `.NET Standard 2.0` / `.NET Framework 4.8` — requested for legacy interoperability.
-2. `.NET 6` / `.NET 7` — legacy versions (End of Life).
-3. `.NET 8` — LTS (active enterprise support).
-4. `.NET 9` — STS (active support).
-5. `.NET 10` — latest LTS / primary target.
+2. Pre-`.NET 10` runtimes — superseded down-level runtimes requiring conditional compilation (`#if`) and polyfills.
+3. `.NET 10 LTS` (`net10.0`) — modern Long-Term Support runtime baseline across the `EricksonLopez.*` ecosystem.
 
-The motivations and tradeoffs are:
-- Enterprise teams are operating across modern .NET versions (.NET 8 LTS, .NET 9 STS, .NET 10 LTS).
-- Other legacy libraries (e.g., `IdempotentAPI`) target `.NET Standard 2.0` with reflection-heavy implementations.
-- `EricksonLopez.Idempotency` prioritizes **100% Native AOT compatibility, zero reflection, and high-performance Spans**.
+The architectural motivations and tradeoffs are:
+- Maintaining down-level multi-targeting introduces `#if` preprocessor branching, dead polyfill paths, slower build/pack pipelines, and restrictions on modern runtime primitives (`System.Threading.Lock`, `Convert.ToHexStringLower`, C# 14).
+- `EricksonLopez.Idempotency` prioritizes **100% Native AOT compatibility, zero reflection, zero `#if` pollution, and uncompromising low-allocation execution**.
 
 ---
 
 ## Decision
 
-1. **Multi-Targeting Modern Supported .NET**: `EricksonLopez.Idempotency` multi-targets **`net8.0;net9.0;net10.0`** centrally across all published NuGet packages (`Directory.Build.props`).
-2. **Permanent Rejection of Legacy Down-Level Frameworks**: Multi-targeting for `.NET Standard 2.0`, `.NET Framework`, `.NET Core 3.1`, `.NET 6`, and `.NET 7` is **strictly rejected**.
+1. **Pure `.NET 10 LTS` Single-TFM Baseline**: Starting in `v3.0.0`, `EricksonLopez.Idempotency` targets **`net10.0`** exclusively across all 13 published NuGet packages (`Directory.Build.props`, pinned via `global.json` to SDK `10.0.100` with `LangVersion=14.0` and `AnalysisLevel=10.0-recommended`).
+2. **Permanent Rejection of Down-Level Multi-Targeting**: Multi-targeting for `.NET Standard 2.0`, `.NET Framework`, and pre-`.NET 10` runtimes is **strictly rejected** for runtime libraries (with `netstandard2.0` permitted exclusively in Roslyn analyzer/generator projects where required by compiler hosts).
 
 ---
 
 ## Reasoning
 
-### 1. Modern .NET Runtimes Provide Native AOT and Trimming Support
+### 1. First-Class Native AOT, Trimming, and Runtime Primitives
 
-The primary architectural differentiator of `EricksonLopez.Idempotency` is **Native AOT and Trimming compatibility**:
+Targeting pure `net10.0` unlocks modern BCL primitives without conditional compilation:
 
-| .NET Version | Support Status in `EricksonLopez.Idempotency` | Native AOT Status |
+| Platform Target | Support Status in `EricksonLopez.Idempotency` v3.0+ | Native AOT Status |
 |---|---|---|
-| .NET Standard 2.0 | ❌ REJECTED | NOT SUPPORTED |
-| .NET Framework 4.8 | ❌ REJECTED | NOT SUPPORTED |
-| .NET 6 / .NET 7 | ❌ REJECTED (EOL) | Preview / Limited |
-| .NET 8 (LTS) | ✅ SUPPORTED (`net8.0`) | Supported |
-| .NET 9 (STS) | ✅ SUPPORTED (`net9.0`) | Mature |
-| .NET 10 (LTS) | ✅ PRIMARY TARGET (`net10.0`) | First-class, Full Ecosystem |
+| `.NET Standard 2.0` (Runtime Libraries) | ❌ REJECTED | NOT SUPPORTED |
+| `.NET Framework 4.8` | ❌ REJECTED | NOT SUPPORTED |
+| Pre-`.NET 10` Runtimes | ❌ SUPERSEDED (Dropped in v3.0.0) | Superseded |
+| `.NET 10 LTS` (`net10.0`) | ✅ EXCLUSIVE TARGET (`net10.0`) | First-class, Full Ecosystem |
 
-### 2. High-Performance Cryptography & Source Generators
+### 2. Zero Preprocessor Pollution & High-Performance BCL Primitives
 
-`EricksonLopez.Idempotency` relies on high-performance Spans, incremental SHA-256 hashing, and compile-time Source Generators:
+`EricksonLopez.Idempotency` leverages pure `.NET 10` and C# 14 capabilities directly:
 
-- `System.Text.Json` compile-time Source Generators (`IdempotencyJsonContext`) are first-class on .NET 8, 9, and 10.
-- `IncrementalHash.CreateHash(HashAlgorithmName.SHA256)` with `ReadOnlySpan<byte>` and `stackalloc` buffers.
-- `[LoggerMessage]` high-performance logging source generators.
-- `ArgumentNullException.ThrowIfNull()` and modern C# language features.
-
-Backporting to `.NET Standard 2.0` would force fallback to reflection-based serialization, heap allocations, and legacy crypto wrappers, violating the core architectural guarantees of the framework.
-
-### 3. Clear Market Segmentation
-
-- **Legacy / .NET Standard 2.0 projects**: Recommend alternative libraries (such as `IdempotentAPI`) until migration to modern .NET is completed.
-- **Enterprise Modern .NET (.NET 8, 9, 10)**: `EricksonLopez.Idempotency` provides Native AOT, multi-tenancy, distributed fencing tokens, and zero-allocation pipelines.
+- `System.Text.Json` compile-time Source Generators (`IdempotencyJsonContext`) and reflection-free `JsonMetadataServices`.
+- `SHA256.HashData` with `stackalloc` `Span<byte>` buffers and single-pass `Convert.ToHexStringLower`.
+- `System.Threading.Lock` (`Lock.EnterScope()`) in `MemoryFallbackCache` eliminating object-header monitor inflation.
+- `[LoggerMessage]` and `[GeneratedRegex]` compile-time source generators.
 
 ---
 
 ## Consequences
 
-- **Positive**: All active enterprise .NET consumers (.NET 8 LTS, .NET 9 STS, .NET 10 LTS) can adopt `EricksonLopez.Idempotency` directly.
-- **Positive**: Zero compromise on Native AOT, trimming safety, and zero-allocation performance.
-- **Negative**: Legacy .NET Framework / .NET Standard 2.0 applications cannot consume the packages without upgrading to modern .NET.
+- **Positive**: Zero `#if` preprocessor branches in `src/`, smaller NuGet packages (`lib/net10.0` only), faster CI/pack verification, and full access to `.NET 10 LTS` performance improvements through November 2028.
+- **Positive**: Zero compromise on Native AOT, trimming safety, and low-allocation execution.
+- **Negative**: Applications remaining on older runtimes must remain on `2.x` until upgrading to `.NET 10 LTS`.
 
 ---
 
@@ -84,9 +72,8 @@ Backporting to `.NET Standard 2.0` would force fallback to reflection-based seri
 | Alternative | Verdict |
 |---|---|
 | `.NET Standard 2.0` targeting | REJECTED — Incompatible with Native AOT, Spans, and STJ source generators |
-| `.NET 6` / `.NET 7` targeting | REJECTED — Frameworks are End of Life |
-| `.NET 10` only (single TFM) | SUPERSEDED — Multi-targeting `net8.0;net9.0;net10.0` allows broad LTS enterprise adoption without compromising AOT |
-| `net8.0;net9.0;net10.0` multi-targeting | ACCEPTED — Aligns with enterprise adoption and LTS/STS release schedules |
+| Multi-targeting pre-`.NET 10` frameworks | SUPERSEDED IN v3.0.0 — Eliminated to remove `#if` branching and align with ecosystem-wide `.NET 10 LTS` convergence |
+| Pure `.NET 10 LTS` (`net10.0`) | ACCEPTED — Aligns with ecosystem LTS baseline, C# 14, and Native AOT guarantees |
 
 ---
 
@@ -94,5 +81,6 @@ Backporting to `.NET Standard 2.0` would force fallback to reflection-based seri
 
 - ADR-010: Native AOT Source Generators Strategy
 - ADR-012: No Newtonsoft.Json Support
-- `Directory.Build.props` — `<TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>`
+- `Directory.Build.props` — `<TargetFramework>net10.0</TargetFramework>`
+- `global.json` — `10.0.100` (`latestFeature`)
 - [.NET Support Policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core)

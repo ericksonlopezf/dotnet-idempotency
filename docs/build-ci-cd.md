@@ -79,7 +79,7 @@ Verifies architectural governance, code cleanliness, and repository invariants.
   - `workflow_dispatch`
 - **Runner**: `ubuntu-latest` (Timeout: 15 minutes)
 - **Steps**:
-  1. Checkout repository (`actions/checkout@v4`).
+  1. Checkout repository (`actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2`).
   2. Setup .NET 10 SDK (`10.0.x`).
   3. Execute `pwsh ./scripts/verify-compliance.ps1` to enforce:
      - Documentation naming in `docs/` uses `kebab-case.md`.
@@ -105,17 +105,17 @@ Compiles the solution for `.NET 10 LTS` (`net10.0`), executes tests with code co
 - **Runner**: `ubuntu-latest`
 - **Secrets**: `SNK_KEY` (optional), `CODECOV_TOKEN` (optional), `SONAR_TOKEN` (optional)
 - **Steps**:
-  1. Checkout repository (`actions/checkout@v4`, `fetch-depth: 0`).
+  1. Checkout repository (`actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, `fetch-depth: 0`).
   2. Setup .NET SDK (`dotnet-version`, default: `10.0.x`).
-  3. Restore Strong Name signing key from base64 `SNK_KEY` to `EricksonLopez.snk`.
+  3. Restore Strong Name private key override (`SNK_KEY` secret) or verify committed Standard 2A `EricksonLopez.snk` (`PublicKeyToken=f3a287785b2818a1`).
   4. Setup Java 17 (Temurin) for SonarScanner.
   5. Install `dotnet-sonarscanner` global tool.
   6. Begin Sonar analysis (if `SONAR_TOKEN` is present) with OpenCover reports paths and coverage exclusions.
   7. Build solution in `Release` configuration (`dotnet build EricksonLopez.Idempotency.slnx`).
   8. Execute tests (`dotnet test`) with `.runsettings`, TRX logger, and XPlat Code Coverage (OpenCover, Cobertura).
   9. End Sonar analysis.
-  10. Upload TRX test results artifact (`actions/upload-artifact@v4.6.2`).
-  11. Upload coverage report to Codecov via `codecov/codecov-action@v5.5.5` (flags: `unittests`).
+  10. Upload TRX test results artifact (`actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2`).
+  11. Upload coverage report to Codecov via `codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0` (flags: `unittests`).
 
 ---
 
@@ -147,7 +147,7 @@ Validates 100% Native AOT compilation and execution under Linux x64 without runt
        --output ./aot-output
      ```
   6. Execute native binary `./aot-output/EricksonLopez.Idempotency.AotSmokeTest` to verify zero runtime reflection or trimming crashes.
-  7. Upload AOT artifacts on failure for diagnostic inspection (`actions/upload-artifact@v4.6.2`).
+  7. Upload AOT artifacts on failure for diagnostic inspection (`actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2`).
 
 ---
 
@@ -168,14 +168,14 @@ Packs, signs, attests, and publishes all 13 NuGet packages upon release creation
   2. `stryker-gate`: Conditionally executes `.github/workflows/mutation-testing.yml` with level `Standard` if mutation evidence is missing.
   3. `publish`:
      - Resolves version (workflow input → git tag → `Directory.Build.props`).
-     - Restores Strong Name key from `SNK_KEY`.
+     - Verifies committed Standard 2A `EricksonLopez.snk` (`PublicKeyToken=f3a287785b2818a1`) or optional `SNK_KEY` override, setting `PublicSign=false`.
      - Builds in `Release` configuration.
-     - Runs full test suite with coverage upload.
+     - Runs full test suite with coverage upload (`codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1`).
      - Packs all 13 packages into `./nupkgs/` with `-p:VersionPrefix=$VERSION`.
-     - Generates Sigstore Provenance Attestation via `actions/attest-build-provenance@v2.4.0`.
-     - Authenticates to NuGet.org via short-lived OIDC token using `NuGet/login@v1` (`user: ericksonlopezf`).
+     - Generates Sigstore Provenance Attestation via `actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2`.
+     - Authenticates to NuGet.org via short-lived OIDC token using `NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0` (`user: ericksonlopezf`).
      - Pushes all `.nupkg` files with `--skip-duplicate`.
-     - Creates GitHub Release with ecosystem package table and CHANGELOG link (for tag triggers).
+     - Creates GitHub Release with ecosystem package table and CHANGELOG link via `softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0` (for tag triggers).
 
 ---
 
@@ -186,8 +186,8 @@ Automates version bumping, changelog generation, and triggers package publishing
 - **File**: `.github/workflows/release-please.yml`
 - **Triggers**: `push` to `main`
 - **Permissions**: `contents: write`, `pull-requests: write`
-- **Action**: `googleapis/release-please-action@v4` with `.release-please-config.json` and `.release-please-manifest.json`.
-- **Orchestration**: When a release is created, uses `actions/github-script@v7` to trigger `publish.yml` via `workflow_dispatch` with the newly bumped version.
+- **Action**: `googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4` with `.release-please-config.json` and `.release-please-manifest.json`.
+- **Orchestration**: When a release is created, uses `actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0` to trigger `publish.yml` via `workflow_dispatch` with the newly bumped version.
 
 ---
 
@@ -244,7 +244,7 @@ Protects against latency and memory allocation regressions in Pull Requests.
   5. Invariants enforced:
      - Zero heap allocation (0 B) on zero-alloc hot path benchmarks.
      - Mean latency regression does not exceed the threshold (default: 5%).
-  6. Uploads PR benchmark results artifact (`actions/upload-artifact@v4.6.2`).
+  6. Uploads PR benchmark results artifact (`actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2`).
 
 ---
 
@@ -258,7 +258,7 @@ Runs BenchmarkDotNet suites on demand with custom filtering.
   1. Setup .NET 10 SDK (`10.0.x`).
   2. Restore Strong Name key.
   3. Run benchmarks with `--framework net10.0 --filter "${{ inputs.benchmark-filter }}" --job short --exporters json markdown`.
-  4. Upload benchmark results artifact (`actions/upload-artifact@v4.6.2`).
+  4. Upload benchmark results artifact (`actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2`).
   5. Post markdown summaries to `$GITHUB_STEP_SUMMARY`.
 
 ---
@@ -284,12 +284,12 @@ Weekly scheduled job running rigorous `.NET 10 LTS` benchmarks with the default 
 
 | Secret Name | Referenced Workflows | Purpose |
 |---|---|---|
-| `SNK_KEY` | `ci.yml`, `dotnet-build-test.yml`, `aot-smoke-test.yml`, `publish.yml`, `benchmark-regression-gate.yml`, `benchmarks.yml`, `weekly-benchmarks.yml` | Base64-encoded Strong Name private signing key used to compile strongly-named assemblies. |
+| `SNK_KEY` | `ci.yml`, `dotnet-build-test.yml`, `aot-smoke-test.yml`, `publish.yml`, `benchmark-regression-gate.yml`, `benchmarks.yml`, `weekly-benchmarks.yml` | Optional Base64-encoded Strong Name private signing key override (falls back to committed Standard 2A `EricksonLopez.snk`, `PublicKeyToken=f3a287785b2818a1`, with `PublicSign=false` during release packing). |
 | `CODECOV_TOKEN` | `ci.yml`, `dotnet-build-test.yml`, `publish.yml` | Codecov repository upload token for aggregating test coverage metrics. |
 | `SONAR_TOKEN` | `ci.yml`, `dotnet-build-test.yml` | SonarCloud authentication token for running Roslyn code analysis and publishing Quality Gate metrics. |
 
 > [!NOTE]
-> **OIDC Trusted Publishing**: `publish.yml` uses GitHub OIDC identity federation (`NuGet/login@v1` with `id-token: write`) to publish packages to NuGet.org dynamically without storing static API keys or credentials in repository secrets.
+> **OIDC Trusted Publishing**: `publish.yml` uses GitHub OIDC identity federation (`NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0` with `id-token: write`) to publish packages to NuGet.org dynamically without storing static API keys or credentials in repository secrets.
 
 ---
 
@@ -299,37 +299,38 @@ All external package versions are centrally pinned in [`Directory.Packages.props
 
 | Package Name | Pinned Version | Category |
 |---|---|---|
-| `Microsoft.Extensions.DependencyInjection` | `10.0.12` | Microsoft Extensions |
-| `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.12` | Microsoft Extensions |
-| `Microsoft.Extensions.Logging` | `10.0.12` | Microsoft Extensions |
-| `Microsoft.Extensions.Logging.Abstractions` | `10.0.12` | Microsoft Extensions |
+| `Microsoft.Extensions.DependencyInjection` | `11.0.1` | Microsoft Extensions |
+| `Microsoft.Extensions.DependencyInjection.Abstractions` | `11.0.1` | Microsoft Extensions |
+| `Microsoft.Extensions.Logging` | `11.0.1` | Microsoft Extensions |
+| `Microsoft.Extensions.Logging.Abstractions` | `11.0.1` | Microsoft Extensions |
 | `Microsoft.Extensions.Logging.Console` | `10.0.12` | Microsoft Extensions |
-| `Microsoft.Extensions.Options` | `10.0.12` | Microsoft Extensions |
+| `Microsoft.Extensions.Options` | `11.0.1` | Microsoft Extensions |
 | `Microsoft.Extensions.Hosting` | `10.0.12` | Microsoft Extensions |
-| `Microsoft.Extensions.Hosting.Abstractions` | `10.0.12` | Microsoft Extensions |
-| `System.Security.Cryptography.Pkcs` | `10.0.16` | Security Pin (`SqlServer` / `Oracle`) |
+| `Microsoft.Extensions.Hosting.Abstractions` | `11.0.1` | Microsoft Extensions |
+| `System.Security.Cryptography.Pkcs` | `11.0.1` | Security Pin (`SqlServer` / `Oracle`) |
 | `Microsoft.AspNetCore.Http` | `2.3.0` | ASP.NET Core |
 | `Microsoft.AspNetCore.Http.Abstractions` | `2.3.0` | ASP.NET Core |
-| `OpenTelemetry.Api` | `1.19.1` | Observability |
-| `Npgsql` | `10.0.3` | Database Driver (Pure ADO.NET) |
+| `OpenTelemetry.Api` | `1.22.0` | Observability |
+| `Npgsql` | `11.0.0` | Database Driver (Pure ADO.NET) |
 | `Microsoft.Data.SqlClient` | `7.1.0` | Database Driver (Pure ADO.NET) |
-| `MySqlConnector` | `2.6.2` | Database Driver (Pure ADO.NET) |
-| `Oracle.ManagedDataAccess.Core` | `23.26.301` | Database Driver (Pure ADO.NET) |
-| `Microsoft.Data.Sqlite` | `10.0.12` | Database Driver (Pure ADO.NET) |
+| `MySqlConnector` | `3.1.0` | Database Driver (Pure ADO.NET) |
+| `Oracle.ManagedDataAccess.Core` | `23.26.401` | Database Driver (Pure ADO.NET) |
+| `Microsoft.Data.Sqlite` | `11.0.1` | Database Driver (Pure ADO.NET) |
 | `SQLitePCLRaw.bundle_e_sqlite3` | `2.1.11` | SQLite Runtime |
 | `SQLitePCLRaw.lib.e_sqlite3` | `2.1.11` | SQLite Runtime |
-| `StackExchange.Redis` | `3.1.31` | Caching / Redis |
+| `StackExchange.Redis` | `3.6.0` | Caching / Redis |
 | `EricksonLopez.Result` | `4.0.0` | Ecosystem Monad |
 | `EricksonLopez.Mediator` | `3.0.0` | Ecosystem Mediator |
 | `BenchmarkDotNet` | `0.15.8` | Benchmarking |
-| `Microsoft.NET.Test.Sdk` | `18.10.1` | Testing |
+| `Microsoft.NET.Test.Sdk` | `18.13.0` | Testing |
 | `xunit` | `2.9.3` | Testing |
-| `xunit.runner.visualstudio` | `2.8.2` | Testing |
+| `xunit.runner.visualstudio` | `4.0.2` | Testing |
 | `AwesomeAssertions` | `9.6.0` | Testing Assertions |
 | `NSubstitute` | `6.2.0` | Mocking |
-| `coverlet.collector` | `10.0.1` | Code Coverage |
+| `coverlet.collector` | `10.1.1` | Code Coverage |
 | `coverlet.msbuild` | `6.0.4` | Code Coverage |
-| `Microsoft.SourceLink.GitHub` | `10.0.401` | SourceLink Packaging |
+| `Testcontainers` *(and dialect packages)* | `4.17.0` | Container Integration Tests |
+| `Microsoft.SourceLink.GitHub` | `11.0.101` | SourceLink Packaging |
 
 ---
 

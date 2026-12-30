@@ -103,7 +103,7 @@ Idempotency   ≠   Concurrency   ≠   Transactions   ≠   Outbox   ≠   Resi
 ## ⚡ Key Features
 
 - 🧱 **Zero-Allocation Domain Value Objects**: `IdempotencyKey` (1–128 characters) and `IdempotencyScope` (1–64 characters) are immutable `readonly record struct` types validating bounds without heap overhead.
-- 🔒 **Deterministic SHA-256 Fingerprinting**: Low-allocation canonical request hasher (`IdempotencyFingerprintHasher`) operating on stack-allocated spans for inputs ≤256 UTF-8 bytes, with automatic heap fallback for larger payloads, to detect payload tampering.
+- 🔒 **Deterministic SHA-256 Fingerprinting**: Low-allocation canonical request hasher (`IdempotencyFingerprintHasher`) operating on stack-allocated spans for framed inputs ≤1,024 bytes (`StackAllocThresholdBytes = 1024`), with `ArrayPool<byte>.Shared` fallback for larger payloads, to detect payload tampering.
 - ⏱️ **Lease Ownership & Fencing Tokens**: Automatic recovery of crashed or stalled workers through expiring leases and monotonically increasing concurrency version counters.
 - ⚡ **Multi-Database Atomic Dialects**: Dedicated Pure ADO.NET storage adapters for PostgreSQL (`ON CONFLICT DO NOTHING`), SQL Server (`UPDLOCK, HOLDLOCK` concurrency probe), MySQL (`INSERT INTO` + `1062` duplicate-key probe), MariaDB (`INSERT INTO` + native `UUID` + `1062` probe), Oracle (`INSERT INTO` + `ORA-00001` probe + versioned CAS `UPDATE`), SQLite (`INSERT INTO` + primary-key constraint probe), and Redis (atomic Lua scripts).
 - 🔄 **Response Replay Engine**: Caches HTTP status codes, response headers, and serialized payloads, automatically returning cached responses with the `X-Idempotency-Replayed: true` header.
@@ -863,7 +863,7 @@ All benchmarks are compiled with .NET 10.0 and BenchmarkDotNet v0.15.8.
 | `EricksonLopez.Idempotency.Mediator` | ✔ | ✔ Yes | ✔ Yes | Scoped `sealed class` behavior with struct `INext<TResponse>` continuation. |
 | `EricksonLopez.Idempotency.Result` | ✔ | ✔ Yes | ✔ Yes | Pure domain error factories. |
 | `EricksonLopez.Idempotency.Testing` | ✔ | ✔ Yes | ✔ Yes | Thread-safe in-memory concurrent dictionary. |
-| `EricksonLopez.Idempotency.PostgreSql` | ✔ | ✔ Yes | ✔ Yes | Pure ADO.NET parameterized queries with Npgsql 10+. |
+| `EricksonLopez.Idempotency.PostgreSql` | ✔ | ✔ Yes | ✔ Yes | Pure ADO.NET parameterized queries with Npgsql (`11.0.0`). |
 | `EricksonLopez.Idempotency.SqlServer` | ✔ | ⚠️ Partial | ✔ Yes | Pure ADO.NET (`Microsoft.Data.SqlClient`); `EX-AOT-PARTIAL` under `PublishAot=true` trimming (excluded from `AotSmokeTest`). |
 | `EricksonLopez.Idempotency.MySql` | ✔ | ✔ Yes | ✔ Yes | Pure ADO.NET parameterized queries with MySqlConnector. |
 | `EricksonLopez.Idempotency.MariaDb` | ✔ | ✔ Yes | ✔ Yes | Pure ADO.NET parameterized queries with MySqlConnector. |

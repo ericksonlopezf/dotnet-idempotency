@@ -57,11 +57,11 @@ status:
 | `EricksonLopez.Idempotency.AspNetCore` | ✅ Yes | Zero reflection, source-generated JSON & `JsonTypeInfo` streaming |
 | `EricksonLopez.Idempotency.Mediator` | ✅ Yes | Zero reflection, Scoped `sealed class` behavior with struct `INext<TResponse>` continuation |
 | `EricksonLopez.Idempotency.Result` | ✅ Yes | Reflection-free `ResultJsonTypeInfoResolver` via `JsonMetadataServices` |
-| `EricksonLopez.Idempotency.PostgreSql` | ✅ Yes | Pure ADO.NET over Npgsql 10.x |
-| `EricksonLopez.Idempotency.SqlServer` | ⚠️ Partial (`EX-AOT-PARTIAL`) | Pure ADO.NET over `Microsoft.Data.SqlClient 7.x` (`IsAotCompatible=true` in MSBuild; excluded from `AotSmokeTest` due to driver trimming/AOT reflection fallback paths) |
-| `EricksonLopez.Idempotency.Sqlite` | ✅ Yes | Pure ADO.NET over Microsoft.Data.Sqlite 10.x |
-| `EricksonLopez.Idempotency.MySql` | ✅ Yes | Pure ADO.NET over MySqlConnector 2.x |
-| `EricksonLopez.Idempotency.MariaDb` | ✅ Yes | Pure ADO.NET over MySqlConnector 2.x |
+| `EricksonLopez.Idempotency.PostgreSql` | ✅ Yes | Pure ADO.NET over Npgsql `11.0.0` |
+| `EricksonLopez.Idempotency.SqlServer` | ⚠️ Partial (`EX-AOT-PARTIAL`) | Pure ADO.NET over `Microsoft.Data.SqlClient 7.1.0` (`IsAotCompatible=true` in MSBuild; excluded from `AotSmokeTest` due to driver trimming/AOT reflection fallback paths) |
+| `EricksonLopez.Idempotency.Sqlite` | ✅ Yes | Pure ADO.NET over Microsoft.Data.Sqlite `11.0.1` |
+| `EricksonLopez.Idempotency.MySql` | ✅ Yes | Pure ADO.NET over MySqlConnector `3.1.0` |
+| `EricksonLopez.Idempotency.MariaDb` | ✅ Yes | Pure ADO.NET over MySqlConnector `3.1.0` |
 | `EricksonLopez.Idempotency.Redis` | ✅ Yes | Atomic Lua + source-generated `RedisIdempotencyJsonContext` |
 | `EricksonLopez.Idempotency.Oracle` | ⚠️ **NO** | `<IsAotCompatible>false</IsAotCompatible>` because `Oracle.ManagedDataAccess.Core` uses runtime reflection internally |
 | `EricksonLopez.Idempotency.Testing` | ✅ Yes | In-memory tuple dictionary, no native dependencies |

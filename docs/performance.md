@@ -69,5 +69,6 @@ dotnet run --project benchmarks/EricksonLopez.Idempotency.Benchmarks \
 
 > [!NOTE]
 > Results will vary based on hardware, OS, and .NET runtime version. The published figures above were obtained
-> on `.NET 10.0.14` with `BenchmarkDotNet v0.15.8` on an Intel Core i7-3770 processor (X64 RyuJIT x86-64-v2).
+> on `.NET 10.0.14` with `BenchmarkDotNet v0.15.8` on an Intel Core i7-3770 processor (X64 RyuJIT x86-64-v2; `benchmarks/results/baseline.json`).
+> A subsequent CI snapshot (`benchmarks/results/EricksonLopez.Idempotency.Benchmarks.FingerprintHasherBenchmarks-report-github.md`, `.NET 10.0.16` / `.NET SDK 11.0.101`, AMD EPYC 9V45) recorded `ComputeFingerprintSmall = NA` (`DefaultJob` run issue), so `baseline.json` remains the reference steady-state baseline.
 > Database integration benchmarks and container tests run via Testcontainers in `tests/EricksonLopez.Idempotency.IntegrationTests/`.

@@ -52,7 +52,7 @@ To eliminate cross-layer duplication between Core, ASP.NET Core, and Mediator pa
 
 ### 3. `BC-005`: Length-Prefixed Framing in `IdempotencyFingerprintHasher`
 
-`IdempotencyFingerprintHasher` now prepends a 4-byte little-endian integer length (`BinaryPrimitives.WriteInt32LittleEndian`) to each request component (`METHOD`, `PATH`, `QUERY`, `HEADERS`, `BODY`) instead of concatenating with `:` delimiters, eliminating boundary ambiguity collisions (e.g., `"A:B"` + `"C"` vs `"A"` + `"B:C"`).
+`IdempotencyFingerprintHasher.Compute(operationName, scope, tenantId, authenticatedSubject, payloadBytes)` now prepends a 4-byte little-endian integer length (`BinaryPrimitives.WriteInt32LittleEndian`) to each of its five arguments (`LP32(operationName) || LP32(scope) || LP32(tenantId) || LP32(authenticatedSubject) || LE32(payloadLen) || payloadBytes`; ASP.NET Core maps the HTTP method, normalized route/target, and request body into those arguments) instead of concatenating with `:` delimiters, eliminating boundary ambiguity collisions (e.g., `"A:B"` + `"C"` vs `"A"` + `"B:C"`).
 
 **Impact**: Active non-empty request fingerprints stored by `2.0.0` nodes will not match `3.0.0` digests and will trigger `409 Conflict` (`FingerprintMismatch`) until retention leases expire.
 
